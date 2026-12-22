@@ -9,7 +9,7 @@ import {
 import { TERMINAL_THEMES } from '../data/terminalThemes';
 import { flattenFoldersInOrder, getFolderPath } from './folderTree';
 
-const VALID_PROTOCOLS: ProtocolType[] = ['ssh', 'powershell', 'wsl'];
+const VALID_PROTOCOLS: ProtocolType[] = ['ssh', 'powershell', 'wsl', 'cmd'];
 const VALID_AUTH: AuthMethod[] = [
   'ssh-key',
   'credential-manager',

@@ -1,6 +1,8 @@
 node_modules/
 build/
 dist/
+dist-win/
+src-tauri/target/
 coverage/
 .DS_Store
 *.log

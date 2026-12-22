@@ -1,4 +1,4 @@
-export type ProtocolType = 'ssh' | 'powershell' | 'wsl';
+export type ProtocolType = 'ssh' | 'powershell' | 'wsl' | 'cmd';
 
 export type AuthMethod =
   | 'ssh-key'
@@ -72,6 +72,7 @@ export interface TerminalPane {
   activeTuiMode: ActiveTuiMode;
   connected: boolean;
   multiExecSelected: boolean;
+  initialCommand?: string;
 }
 
 export type SplitLayoutMode = 'single' | 'split-vertical' | 'split-horizontal';
@@ -92,6 +93,7 @@ export interface AiAgentProvider {
   vendor: string;
   command: string;
   args: string[];
+  installCommand: string;
   protocolLabel: string;
   nativeAcp: boolean;
   detectedOnHost: boolean;
@@ -117,6 +119,8 @@ export interface LocalMcpState {
 
 export interface AiPermissionRequest {
   id: string;
+  rpcId?: unknown;
+  allowOptionId?: string;
   kind: 'run-in-ssh-tab' | 'apply-host-patch';
   title: string;
   detail: string;
@@ -146,11 +150,28 @@ export interface AiAgentMessage {
   permissionRequest?: AiPermissionRequest;
 }
 
+export interface AcpSlashCommand {
+  name: string;
+  description: string;
+  hint?: string;
+  source?: 'agent' | 'connsole';
+}
+
+export interface AcpModelOption {
+  id: string;
+  name: string;
+  description?: string;
+}
+
 export interface AiAgentTabState {
   agentId: AiAgentId;
   hostCwd: string;
   mode: 'agent' | 'plan';
+  autoApprove?: boolean;
   mcpConnected: boolean;
+  availableCommands?: AcpSlashCommand[];
+  availableModels?: AcpModelOption[];
+  currentModelId?: string;
   messages: AiAgentMessage[];
 }
 

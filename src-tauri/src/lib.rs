@@ -6,19 +6,23 @@ pub mod ssh;
 pub mod storage;
 
 use agents::acp::{AcpManager, AcpStartRequest, AcpStartResponse, AcpStreamEvent, HostAgentInfo};
-use mcp::{LocalMcpManager, McpPermissions, McpServerStatus};
+use mcp::{LocalMcpManager, McpPermissions, McpServerStatus, TerminalBufferRegistry};
 use platform::citrix::{
     acquire_per_session_mutex, detect_runtime_profile, load_enterprise_policy, EnterprisePolicy,
-    RuntimeProfile,
+    RuntimeProfile, SessionMutexGuard,
 };
 use pty::{LocalPtyRequest, PtyManager, PtyOpenResponse};
 use serde_json::Value;
 use ssh::{
-    ActiveTunnelInfo, SftpEntry, SshManager, SshOpenPayload, SshOpenResponse, TunnelSpec,
+    ActiveTunnelInfo, SftpEntry, SftpTransferProgress, SshManager, SshOpenPayload, SshOpenResponse,
+    TunnelSpec,
 };
-use storage::StorageManager;
+use storage::{
+    PortableEncryptedVault, StorageManager, VaultBackend, VaultStatus, WindowsCredentialManager,
+    WorkspaceSnapshot,
+};
 use tauri::ipc::Channel;
-use tauri::State;
+use tauri::{Manager, State};
 
 pub struct AppState {
     pub runtime_profile: RuntimeProfile,
@@ -26,8 +30,10 @@ pub struct AppState {
     pub pty: PtyManager,
     pub ssh: SshManager,
     pub storage: Option<StorageManager>,
+    pub portable_vault: PortableEncryptedVault,
     pub acp: AcpManager,
     pub mcp: LocalMcpManager,
+    _session_mutex: SessionMutexGuard,
 }
 
 #[tauri::command]
@@ -46,6 +52,100 @@ fn get_storage_path(state: State<'_, AppState>) -> Option<String> {
         .storage
         .as_ref()
         .map(|s| s.db_path().to_string_lossy().to_string())
+}
+
+#[tauri::command]
+fn storage_load_workspace(state: State<'_, AppState>) -> Result<Option<WorkspaceSnapshot>, String> {
+    let Some(ref storage) = state.storage else {
+        return Ok(None);
+    };
+    storage.load_workspace().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn storage_save_workspace(
+    state: State<'_, AppState>,
+    snapshot: WorkspaceSnapshot,
+) -> Result<(), String> {
+    let Some(ref storage) = state.storage else {
+        return Err("Storage SQLite non inizializzato".to_string());
+    };
+    storage.save_workspace(&snapshot).map_err(|e| e.to_string())
+}
+
+fn build_vault_status(state: &AppState) -> VaultStatus {
+    VaultStatus {
+        portable_vault_exists: state.portable_vault.exists(),
+        portable_vault_unlocked: state.portable_vault.is_unlocked(),
+        allow_portable_vault: state.enterprise_policy.allow_portable_vault,
+        vault_path: state.portable_vault.vault_path().to_string_lossy().to_string(),
+    }
+}
+
+#[tauri::command]
+fn vault_status(state: State<'_, AppState>) -> VaultStatus {
+    build_vault_status(&state)
+}
+
+#[tauri::command]
+fn vault_unlock_portable(
+    state: State<'_, AppState>,
+    master_password: String,
+) -> Result<VaultStatus, String> {
+    if !state.enterprise_policy.allow_portable_vault {
+        return Err("Portable Vault disabilitato dalla policy aziendale".to_string());
+    }
+    state
+        .portable_vault
+        .unlock(&master_password)
+        .map_err(|e| e.to_string())?;
+    Ok(build_vault_status(&state))
+}
+
+#[tauri::command]
+fn vault_lock_portable(state: State<'_, AppState>) -> VaultStatus {
+    state.portable_vault.lock();
+    build_vault_status(&state)
+}
+
+#[tauri::command]
+fn vault_store_secret(
+    state: State<'_, AppState>,
+    backend: String,
+    key: String,
+    secret: String,
+) -> Result<(), String> {
+    if backend == "portable-vault" {
+        if !state.enterprise_policy.allow_portable_vault {
+            return Err("Portable Vault disabilitato dalla policy aziendale".to_string());
+        }
+        state
+            .portable_vault
+            .store_secret(&key, &secret)
+            .map_err(|e| e.to_string())
+    } else {
+        WindowsCredentialManager::default()
+            .store_secret(&key, &secret)
+            .map_err(|e| e.to_string())
+    }
+}
+
+#[tauri::command]
+fn vault_delete_secret(
+    state: State<'_, AppState>,
+    backend: String,
+    key: String,
+) -> Result<(), String> {
+    if backend == "portable-vault" {
+        state
+            .portable_vault
+            .delete_secret(&key)
+            .map_err(|e| e.to_string())
+    } else {
+        WindowsCredentialManager::default()
+            .delete_secret(&key)
+            .map_err(|e| e.to_string())
+    }
 }
 
 #[tauri::command]
@@ -130,12 +230,36 @@ async fn close_pty(
 }
 
 #[tauri::command]
-fn broadcast_multi_exec(
+async fn broadcast_multi_exec(
     state: State<'_, AppState>,
     pty_ids: Vec<String>,
     data: Vec<u8>,
-) -> usize {
-    state.pty.broadcast_input(&pty_ids, &data)
+) -> Result<usize, String> {
+    let mut delivered = 0usize;
+    for id in &pty_ids {
+        if state.pty.write_input(id, &data).is_ok() {
+            delivered += 1;
+        } else if state.ssh.write_ssh_input(id, &data).await.is_ok() {
+            delivered += 1;
+        }
+    }
+    Ok(delivered)
+}
+
+#[tauri::command]
+async fn sftp_canonicalize(
+    state: State<'_, AppState>,
+    pty_id: String,
+    remote_path: String,
+) -> Result<String, String> {
+    if !state.enterprise_policy.allow_sftp {
+        return Err("SFTP disabilitato dalla policy aziendale".to_string());
+    }
+    state
+        .ssh
+        .sftp_canonicalize(&pty_id, &remote_path)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -183,6 +307,75 @@ async fn sftp_write_file(
     state
         .ssh
         .sftp_write_file(&pty_id, &remote_path, &content)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sftp_create_dir(
+    state: State<'_, AppState>,
+    pty_id: String,
+    remote_path: String,
+) -> Result<(), String> {
+    if !state.enterprise_policy.allow_sftp {
+        return Err("SFTP disabilitato dalla policy aziendale".to_string());
+    }
+    state
+        .ssh
+        .sftp_create_dir(&pty_id, &remote_path)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sftp_remove(
+    state: State<'_, AppState>,
+    pty_id: String,
+    remote_path: String,
+    is_dir: bool,
+) -> Result<(), String> {
+    if !state.enterprise_policy.allow_sftp {
+        return Err("SFTP disabilitato dalla policy aziendale".to_string());
+    }
+    state
+        .ssh
+        .sftp_remove(&pty_id, &remote_path, is_dir)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sftp_download_file(
+    state: State<'_, AppState>,
+    pty_id: String,
+    remote_path: String,
+    local_path: String,
+    on_progress: Channel<SftpTransferProgress>,
+) -> Result<u64, String> {
+    if !state.enterprise_policy.allow_sftp {
+        return Err("SFTP disabilitato dalla policy aziendale".to_string());
+    }
+    state
+        .ssh
+        .sftp_download_file(&pty_id, &remote_path, &local_path, on_progress)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn sftp_upload_file(
+    state: State<'_, AppState>,
+    pty_id: String,
+    local_path: String,
+    remote_path: String,
+    on_progress: Channel<SftpTransferProgress>,
+) -> Result<u64, String> {
+    if !state.enterprise_policy.allow_sftp {
+        return Err("SFTP disabilitato dalla policy aziendale".to_string());
+    }
+    state
+        .ssh
+        .sftp_upload_file(&pty_id, &local_path, &remote_path, on_progress)
         .await
         .map_err(|e| e.to_string())
 }
@@ -259,6 +452,19 @@ async fn acp_start_session(
 }
 
 #[tauri::command]
+async fn acp_set_model(
+    state: State<'_, AppState>,
+    acp_session_id: String,
+    model_id: String,
+) -> Result<(), String> {
+    state
+        .acp
+        .set_model(&acp_session_id, &model_id)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 async fn acp_send_prompt(
     state: State<'_, AppState>,
     acp_session_id: String,
@@ -277,10 +483,11 @@ async fn acp_respond_permission(
     acp_session_id: String,
     rpc_id: Value,
     approved: bool,
+    option_id: Option<String>,
 ) -> Result<(), String> {
     state
         .acp
-        .respond_permission(&acp_session_id, rpc_id, approved)
+        .respond_permission(&acp_session_id, rpc_id, approved, option_id)
         .await
         .map_err(|e| e.to_string())
 }
@@ -302,8 +509,8 @@ async fn acp_close_session(
 // ---------------------------------------------------------------------------
 
 #[tauri::command]
-async fn mcp_get_status(state: State<'_, AppState>) -> McpServerStatus {
-    state.mcp.status().await
+async fn mcp_get_status(state: State<'_, AppState>) -> Result<McpServerStatus, String> {
+    Ok(state.mcp.status().await)
 }
 
 #[tauri::command]
@@ -315,54 +522,91 @@ async fn mcp_start_server(state: State<'_, AppState>) -> Result<McpServerStatus,
 }
 
 #[tauri::command]
-async fn mcp_stop_server(state: State<'_, AppState>) -> McpServerStatus {
-    state.mcp.stop().await
+async fn mcp_stop_server(state: State<'_, AppState>) -> Result<McpServerStatus, String> {
+    Ok(state.mcp.stop().await)
 }
 
 #[tauri::command]
 async fn mcp_update_permissions(
     state: State<'_, AppState>,
     permissions: McpPermissions,
-) -> McpServerStatus {
-    state.mcp.update_permissions(permissions).await
+) -> Result<McpServerStatus, String> {
+    Ok(state.mcp.update_permissions(permissions).await)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let runtime_profile = detect_runtime_profile();
-    let _is_primary_in_session = acquire_per_session_mutex(runtime_profile.windows_session_id);
+    let session_mutex = acquire_per_session_mutex(runtime_profile.windows_session_id);
     let enterprise_policy = load_enterprise_policy();
     let storage = StorageManager::open_default().ok();
+    let portable_vault = PortableEncryptedVault::default_instance();
+    let use_native_titlebar = runtime_profile.use_native_titlebar;
+    let buffers = TerminalBufferRegistry::new();
+    let pty = PtyManager::new(buffers.clone());
+    let ssh = SshManager::new(portable_vault.clone(), buffers.clone());
+    let mcp = LocalMcpManager::new(
+        buffers,
+        ssh.clone(),
+        enterprise_policy.allow_sftp,
+        runtime_profile.is_remote_session || runtime_profile.is_citrix_ica,
+        runtime_profile.windows_session_id,
+    );
+    let mcp_for_setup = mcp.clone();
 
     let app_state = AppState {
         runtime_profile,
         enterprise_policy,
-        pty: PtyManager::new(),
-        ssh: SshManager::new(),
+        pty,
+        ssh,
         storage,
+        portable_vault,
         acp: AcpManager::new(),
-        mcp: LocalMcpManager::new(),
+        mcp,
+        _session_mutex: session_mutex,
     };
 
     tauri::Builder::default()
         .manage(app_state)
+        .setup(move |app| {
+            mcp_for_setup.attach_app_handle(app.handle().clone());
+            if use_native_titlebar {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.set_decorations(true);
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_runtime_profile,
             get_enterprise_policy,
             get_storage_path,
+            storage_load_workspace,
+            storage_save_workspace,
+            vault_status,
+            vault_unlock_portable,
+            vault_lock_portable,
+            vault_store_secret,
+            vault_delete_secret,
             open_local_pty,
             open_ssh_pty,
             write_pty_input,
             resize_pty,
             close_pty,
             broadcast_multi_exec,
+            sftp_canonicalize,
             sftp_list_dir,
             sftp_read_file,
             sftp_write_file,
+            sftp_create_dir,
+            sftp_remove,
+            sftp_download_file,
+            sftp_upload_file,
             start_tunnel,
             stop_tunnel,
             discover_host_agents,
             acp_start_session,
+            acp_set_model,
             acp_send_prompt,
             acp_respond_permission,
             acp_close_session,

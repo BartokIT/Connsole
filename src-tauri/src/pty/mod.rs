@@ -1,3 +1,4 @@
+use crate::mcp::TerminalBufferRegistry;
 use anyhow::{anyhow, Context, Result};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
@@ -36,11 +37,15 @@ struct ManagedPty {
 #[derive(Default, Clone)]
 pub struct PtyManager {
     sessions: Arc<Mutex<HashMap<String, Arc<Mutex<ManagedPty>>>>>,
+    buffers: TerminalBufferRegistry,
 }
 
 impl PtyManager {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(buffers: TerminalBufferRegistry) -> Self {
+        Self {
+            sessions: Arc::new(Mutex::new(HashMap::new())),
+            buffers,
+        }
     }
 
     pub fn open_local(
@@ -95,15 +100,24 @@ impl PtyManager {
             .map_err(|_| anyhow!("Lock PtyManager corrotto"))?
             .insert(pty_id.clone(), entry);
 
+        self.buffers.register(
+            pty_id.clone(),
+            req.shell.clone(),
+            format!("conpty:{}", req.shell),
+            req.cwd.clone().unwrap_or_default(),
+        );
+
         // Thread dedicato allo streaming raw VT100/ANSI verso xterm.js tramite Tauri v2 Channel
         let cleanup_map = Arc::clone(&self.sessions);
         let cleanup_id = pty_id.clone();
+        let ring_buffers = self.buffers.clone();
         std::thread::spawn(move || {
             let mut buf = [0u8; 8192];
             loop {
                 match reader.read(&mut buf) {
                     Ok(0) => break,
                     Ok(n) => {
+                        ring_buffers.append_output(&cleanup_id, &buf[..n]);
                         if on_data.send(buf[..n].to_vec()).is_err() {
                             break;
                         }
@@ -111,6 +125,7 @@ impl PtyManager {
                     Err(_) => break,
                 }
             }
+            ring_buffers.unregister(&cleanup_id);
             if let Ok(mut guard) = cleanup_map.lock() {
                 guard.remove(&cleanup_id);
             }
@@ -206,10 +221,22 @@ fn build_shell_command(req: &LocalPtyRequest) -> CommandBuilder {
         }
         "cmd" => CommandBuilder::new("cmd.exe"),
         _ => {
-            // Preferisce PowerShell 7 (pwsh.exe), con fallback gestibile su Windows PowerShell
-            let mut cmd = CommandBuilder::new("pwsh.exe");
+            // Preferisce PowerShell 7 (pwsh.exe), con fallback automatico su Windows PowerShell
+            let exe = if command_exists_in_path("pwsh.exe") {
+                "pwsh.exe"
+            } else {
+                "powershell.exe"
+            };
+            let mut cmd = CommandBuilder::new(exe);
             cmd.arg("-NoLogo");
             cmd
         }
     }
+}
+
+fn command_exists_in_path(binary: &str) -> bool {
+    let Ok(path_var) = std::env::var("PATH") else {
+        return false;
+    };
+    std::env::split_paths(&path_var).any(|dir| dir.join(binary).is_file())
 }

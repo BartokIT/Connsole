@@ -88,6 +88,23 @@ export const ProtocolHostGlyph: React.FC<{ protocol: ProtocolType; className?: s
     );
   }
 
+  if (protocol === 'cmd') {
+    return (
+      <svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+        <rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.8" fill="#64748B" fillOpacity="0.24" stroke="#94A3B8" strokeWidth="1.1" />
+        <path d="M1.75 5H14.25" stroke="#94A3B8" strokeOpacity="0.55" strokeWidth="1" />
+        <path
+          d="M4.4 7.4L6.6 9.25L4.4 11.1"
+          stroke="#E2E8F0"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <path d="M8.1 11.1H11.5" stroke="#CBD5E1" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
   // PowerShell (ConPTY Windows)
   return (
     <svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">

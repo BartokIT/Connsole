@@ -72,24 +72,30 @@ impl AcpManager {
 
     /// Scansiona il `PATH` locale della macchina host per verificare quali agenti ACP sono installati.
     pub fn discover_host_agents(&self) -> Vec<HostAgentInfo> {
-        let specs: [(&str, &str, &str, &[&str], bool); 6] = [
-            ("antigravity", "Antigravity CLI", "agy", &["acp"], true),
-            ("claude-code", "Claude Code", "claude-acp", &[], false),
-            ("codex", "Codex CLI", "codex-acp", &[], false),
-            ("gemini-cli", "Gemini CLI", "gemini", &["--acp"], true),
-            ("opencode", "OpenCode", "opencode", &["acp"], true),
-            ("goose", "Goose", "goose", &["acp"], true),
+        let specs: [(&str, &str, &[&str], &[&str], bool); 6] = [
+            ("antigravity", "Antigravity CLI", &["agy"], &["acp"], true),
+            ("claude-code", "Claude Code", &["claude-agent-acp", "claude-acp"], &[], false),
+            ("codex", "Codex CLI", &["codex-acp"], &[], false),
+            ("gemini-cli", "Gemini CLI", &["gemini"], &["--acp"], true),
+            ("opencode", "OpenCode", &["opencode"], &["acp"], true),
+            ("goose", "Goose", &["goose"], &["acp"], true),
         ];
 
         specs
             .into_iter()
-            .map(|(id, name, cmd, args, native_acp)| HostAgentInfo {
-                id: id.to_string(),
-                name: name.to_string(),
-                command: cmd.to_string(),
-                args: args.iter().map(|s| s.to_string()).collect(),
-                native_acp,
-                detected_on_host: is_binary_on_path(cmd),
+            .map(|(id, name, cmds, args, native_acp)| {
+                let detected_cmd = cmds
+                    .iter()
+                    .find(|c| resolve_host_binary(c).is_some())
+                    .copied();
+                HostAgentInfo {
+                    id: id.to_string(),
+                    name: name.to_string(),
+                    command: detected_cmd.unwrap_or(cmds[0]).to_string(),
+                    args: args.iter().map(|s| s.to_string()).collect(),
+                    native_acp,
+                    detected_on_host: detected_cmd.is_some(),
+                }
             })
             .collect()
     }
@@ -105,9 +111,9 @@ impl AcpManager {
             .find(|a| a.id == req.agent_id)
             .ok_or_else(|| anyhow!("Agente ACP sconosciuto: {}", req.agent_id))?;
 
-        let mut cmd = Command::new(&agent.command);
-        cmd.args(&agent.args)
-            .stdin(Stdio::piped())
+        let resolved_bin = resolve_host_binary(&agent.command);
+        let mut cmd = build_agent_command(resolved_bin.as_deref(), &agent.command, &agent.args);
+        cmd.stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
@@ -253,6 +259,24 @@ impl AcpManager {
         })
     }
 
+    pub async fn set_model(&self, acp_session_id: &str, model_id: &str) -> Result<()> {
+        let session = self.get_session(acp_session_id).await?;
+        let remote_sid = {
+            let guard = session.lock().await;
+            guard.remote_session_id.clone()
+        };
+
+        self.write_rpc(
+            acp_session_id,
+            "session/set_model",
+            json!({
+                "sessionId": remote_sid,
+                "modelId": model_id
+            }),
+        )
+        .await
+    }
+
     pub async fn send_prompt(&self, acp_session_id: &str, text: &str) -> Result<()> {
         let session = self.get_session(acp_session_id).await?;
         let remote_sid = {
@@ -276,10 +300,12 @@ impl AcpManager {
         acp_session_id: &str,
         rpc_id: Value,
         approved: bool,
+        option_id: Option<String>,
     ) -> Result<()> {
         let session = self.get_session(acp_session_id).await?;
         let outcome = if approved {
-            json!({ "outcome": "selected", "optionId": "allow_once" })
+            let chosen = option_id.unwrap_or_else(|| "allow_once".to_string());
+            json!({ "outcome": "selected", "optionId": chosen })
         } else {
             json!({ "outcome": "cancelled" })
         };
@@ -333,10 +359,96 @@ impl AcpManager {
     }
 }
 
-fn is_binary_on_path(bin: &str) -> bool {
-    let Some(path_var) = env::var_os("PATH") else {
-        return false;
-    };
+fn build_agent_command(
+    resolved_path: Option<&std::path::Path>,
+    fallback_cmd: &str,
+    args: &[String],
+) -> Command {
+    #[cfg(windows)]
+    if let Some(path) = resolved_path {
+        let mut c = {
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .unwrap_or_default();
+            if ext == "cmd" || ext == "bat" {
+                let mut cmd = Command::new("cmd.exe");
+                cmd.arg("/C").arg(path).args(args);
+                cmd
+            } else {
+                let mut cmd = Command::new(path);
+                cmd.args(args);
+                cmd
+            }
+        };
+        if let Some(augmented_path) = build_augmented_windows_path() {
+            c.env("PATH", augmented_path);
+        }
+        return c;
+    }
+
+    let mut c = Command::new(
+        resolved_path
+            .map(|p| p.as_os_str().to_os_string())
+            .unwrap_or_else(|| fallback_cmd.into()),
+    );
+    c.args(args);
+    c
+}
+
+#[cfg(windows)]
+fn build_augmented_windows_path() -> Option<std::ffi::OsString> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if let Ok(local) = env::var("LOCALAPPDATA") {
+        let local_p = PathBuf::from(local);
+        let node_root = local_p.join("Connsole").join("node");
+        if let Ok(entries) = std::fs::read_dir(&node_root) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() && p.join("node.exe").is_file() {
+                    dirs.push(p);
+                }
+            }
+        }
+        dirs.push(local_p.join("agy").join("bin"));
+        dirs.push(local_p.join("Connsole").join("npm"));
+    }
+    if let Some(existing) = env::var_os("PATH") {
+        dirs.extend(env::split_paths(&existing));
+    }
+    env::join_paths(dirs).ok()
+}
+
+fn resolve_host_binary(bin: &str) -> Option<PathBuf> {
+    let mut search_dirs: Vec<PathBuf> = env::var_os("PATH")
+        .map(|p| env::split_paths(&p).collect())
+        .unwrap_or_default();
+
+    // Aggiunge percorsi standard di installazione Windows (anche prima del riavvio sessione)
+    #[cfg(windows)]
+    {
+        if let Ok(local) = env::var("LOCALAPPDATA") {
+            let local_p = PathBuf::from(&local);
+            search_dirs.push(local_p.join("agy").join("bin"));
+            search_dirs.push(local_p.join("Connsole").join("npm"));
+            search_dirs.push(local_p.join("Programs").join("Antigravity").join("bin"));
+            search_dirs.push(local_p.join("Programs").join("Antigravity"));
+            search_dirs.push(local_p.join("Antigravity").join("bin"));
+            search_dirs.push(local_p.join("Microsoft").join("WinGet").join("Links"));
+        }
+        if let Ok(appdata) = env::var("APPDATA") {
+            search_dirs.push(PathBuf::from(appdata).join("npm"));
+        }
+        if let Ok(profile) = env::var("USERPROFILE") {
+            let home_p = PathBuf::from(profile);
+            search_dirs.push(home_p.join(".local").join("bin"));
+            search_dirs.push(home_p.join(".cargo").join("bin"));
+        }
+        if let Ok(pf) = env::var("ProgramFiles") {
+            search_dirs.push(PathBuf::from(pf).join("Antigravity").join("bin"));
+        }
+    }
 
     #[cfg(windows)]
     let exts: Vec<String> = env::var("PATHEXT")
@@ -346,20 +458,25 @@ fn is_binary_on_path(bin: &str) -> bool {
         .filter(|s| !s.is_empty())
         .collect();
 
-    for dir in env::split_paths(&path_var) {
-        let direct: PathBuf = dir.join(bin);
-        if direct.is_file() {
-            return true;
-        }
+    for dir in search_dirs {
         #[cfg(windows)]
         {
+            // Su Windows controlla PRIMA le estensioni eseguibili (.exe, .cmd, .bat, .com)
+            // per evitare di agganciare gli shim POSIX senza estensione creati da `npm install -g`.
             for ext in &exts {
                 let candidate = dir.join(format!("{}{}", bin, ext));
                 if candidate.is_file() {
-                    return true;
+                    return Some(candidate);
                 }
             }
         }
+        #[cfg(not(windows))]
+        {
+            let direct: PathBuf = dir.join(bin);
+            if direct.is_file() {
+                return Some(direct);
+            }
+        }
     }
-    false
+    None
 }

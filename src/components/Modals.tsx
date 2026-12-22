@@ -27,7 +27,7 @@ interface SessionModalProps {
   tunnels: SshTunnel[];
   defaultFolderId?: string | null;
   onClose: () => void;
-  onSave: (session: SessionProfile) => void;
+  onSave: (session: SessionProfile, vaultSecret?: string) => void;
 }
 
 export const SessionModal: React.FC<SessionModalProps> = ({
@@ -47,6 +47,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
   const [username, setUsername] = useState('deploy');
   const [authMethod, setAuthMethod] = useState<AuthMethod>('ssh-key');
   const [keyPath, setKeyPath] = useState('~/.ssh/id_ed25519');
+  const [vaultSecret, setVaultSecret] = useState('');
   const [defaultPath, setDefaultPath] = useState('/home/deploy');
   const [trueColor, setTrueColor] = useState(true);
   const [osc52Clipboard, setOsc52Clipboard] = useState(true);
@@ -79,6 +80,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
       setUsername(editingSession.username);
       setAuthMethod(editingSession.authMethod);
       setKeyPath(editingSession.keyPath || '~/.ssh/id_ed25519');
+      setVaultSecret('');
       setDefaultPath(editingSession.defaultPath);
       setTrueColor(editingSession.trueColor);
       setOsc52Clipboard(editingSession.osc52Clipboard);
@@ -93,6 +95,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
       setUsername('deploy');
       setAuthMethod('ssh-key');
       setKeyPath('~/.ssh/id_ed25519');
+      setVaultSecret('');
       setDefaultPath('/home/deploy');
       setTrueColor(true);
       setOsc52Clipboard(true);
@@ -125,7 +128,14 @@ export const SessionModal: React.FC<SessionModalProps> = ({
       colorScheme: colorScheme ? (colorScheme as TerminalColorSchemeId) : null,
       autoTunnelId: autoTunnelId || null,
     };
-    onSave(saved);
+    const secretToStore =
+      protocol === 'ssh' &&
+      (authMethod === 'credential-manager' || authMethod === 'portable-vault') &&
+      vaultSecret.length > 0
+        ? vaultSecret
+        : undefined;
+    onSave(saved, secretToStore);
+    setVaultSecret('');
     onClose();
   };
 
@@ -179,6 +189,9 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                   if (next === 'powershell') {
                     setPort(0);
                     setDefaultPath('C:\\Users\\claudio\\Projects');
+                  } else if (next === 'cmd') {
+                    setPort(0);
+                    setDefaultPath('C:\\Users\\Public');
                   } else if (next === 'wsl') {
                     setPort(0);
                     setDefaultPath('/home/claudio');
@@ -190,7 +203,8 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                 className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
               >
                 <option value="ssh">SSHv2 (russh)</option>
-                <option value="powershell">PowerShell 7 (ConPTY)</option>
+                <option value="powershell">PowerShell (ConPTY)</option>
+                <option value="cmd">Prompt dei comandi (CMD)</option>
                 <option value="wsl">WSL2 Linux (ConPTY)</option>
               </select>
             </label>
@@ -266,6 +280,26 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                 />
               </label>
             )}
+            {protocol === 'ssh' &&
+              (authMethod === 'credential-manager' || authMethod === 'portable-vault') && (
+                <label className="space-y-1.5">
+                  <span className="text-[#9AA7BC] font-medium">
+                    Password ({authMethod === 'credential-manager' ? 'Windows DPAPI' : 'Portable Vault'})
+                  </span>
+                  <input
+                    type="password"
+                    value={vaultSecret}
+                    onChange={(e) => setVaultSecret(e.target.value)}
+                    autoComplete="new-password"
+                    placeholder={
+                      editingSession
+                        ? 'Lascia vuoto per mantenere salvata'
+                        : 'Salvata cifrata nel Vault (mai in SQLite/YAML)'
+                    }
+                    className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] placeholder-[#64748B]"
+                  />
+                </label>
+              )}
           </div>
 
           {/* Inheritable Terminal Color Scheme & Auto-Tunnel */}

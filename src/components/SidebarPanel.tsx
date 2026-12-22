@@ -15,6 +15,7 @@ import {
   Play,
   Plug,
   Plus,
+  RefreshCw,
   Search,
   Square,
   Trash2,
@@ -58,6 +59,7 @@ interface SidebarPanelProps {
   activePane?: TerminalPane;
   activeSession?: SessionProfile;
   hostFsMap: HostFileSystems;
+  liveSftpChildren?: VirtualFileNode[] | null;
   sftpPath: string;
   onChangeSftpPath: (newPath: string, syncTerminal: boolean) => void;
   onOpenSftpFile: (sessionId: string, fullPath: string, node: VirtualFileNode) => void;
@@ -89,6 +91,8 @@ interface SidebarPanelProps {
   aiAgents: AiAgentProvider[];
   localMcp: LocalMcpState;
   onOpenAiAgentTab: (agentId: AiAgentId) => void;
+  onInstallAiAgent: (agent: AiAgentProvider) => void;
+  onRefreshAiAgents?: () => void;
   onToggleMcpEnabled: () => void;
   onToggleMcpPermission: (key: keyof McpPermissions) => void;
   onCopyMcpConfig: () => void;
@@ -112,6 +116,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
   activePane,
   activeSession,
   hostFsMap,
+  liveSftpChildren,
   sftpPath,
   onChangeSftpPath,
   onOpenSftpFile,
@@ -143,6 +148,8 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
   aiAgents,
   localMcp,
   onOpenAiAgentTab,
+  onInstallAiAgent,
+  onRefreshAiAgents,
   onToggleMcpEnabled,
   onToggleMcpPermission,
   onCopyMcpConfig,
@@ -228,7 +235,9 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
         ? sess.host
         : sess.protocol === 'wsl'
           ? 'WSL2'
-          : 'ConPTY';
+          : sess.protocol === 'cmd'
+            ? 'CMD'
+            : 'ConPTY';
 
     const rowTooltip = `${sess.name} · ${sess.protocol.toUpperCase()} ${
       sess.username ? `${sess.username}@` : ''
@@ -457,9 +466,19 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
 
   const currentSftpNode = useMemo(() => {
     if (!activeSftpSession) return null;
+    if (liveSftpChildren !== null && liveSftpChildren !== undefined) {
+      return {
+        name: sftpPath,
+        type: 'dir' as const,
+        permissions: 'drwxr-xr-x',
+        size: 0,
+        modified: '',
+        children: liveSftpChildren,
+      };
+    }
     const root = hostFsMap[activeSftpSession.id];
     return findNodeByPath(root, sftpPath) || root || null;
-  }, [activeSftpSession, hostFsMap, sftpPath]);
+  }, [activeSftpSession, hostFsMap, liveSftpChildren, sftpPath]);
 
   const sftpBreadcrumbs = useMemo(() => {
     const parts = sftpPath.split('/').filter(Boolean);
@@ -1140,7 +1159,19 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                 <Bot className="w-3.5 h-3.5 text-[#A78BFA]" />
                 <span>Agenti Host (ACP)</span>
               </div>
-              <span className="font-mono text-[10px] text-[#7D8FA8]">JSON-RPC stdio</span>
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-[10px] text-[#7D8FA8]">JSON-RPC stdio</span>
+                {onRefreshAiAgents && (
+                  <button
+                    type="button"
+                    onClick={onRefreshAiAgents}
+                    title="Riscansiona CLI installati nel PATH"
+                    className="p-0.5 text-[#8B98AD] hover:text-[#4CC2FF] rounded hover:bg-[#1C222E] cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                  </button>
+                )}
+              </div>
             </div>
             <p className="text-[11px] text-[#8B98AD] px-0.5 leading-snug">
               Girano direttamente sull&apos;host Windows in un tab dedicato, separati dalle sessioni SSH/WSL.
@@ -1175,14 +1206,26 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                     {agent.protocolLabel}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => onOpenAiAgentTab(agent.id)}
-                    className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 bg-[#1C222E] hover:bg-[#252E40] border border-[#2D374B] text-[11px] font-medium text-[#C4B5FD] hover:text-white rounded cursor-pointer"
-                  >
-                    <Bot className="w-3 h-3" />
-                    {agent.detectedOnHost ? 'Apri in nuovo tab' : 'Simula apertura tab'}
-                  </button>
+                  {agent.detectedOnHost ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenAiAgentTab(agent.id)}
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 bg-[#1C222E] hover:bg-[#252E40] border border-[#2D374B] text-[11px] font-medium text-[#C4B5FD] hover:text-white rounded cursor-pointer"
+                    >
+                      <Bot className="w-3 h-3" />
+                      Apri in nuovo tab
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => onInstallAiAgent(agent)}
+                      title={agent.installCommand}
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 bg-[#162332] hover:bg-[#1E3147] border border-[#2D4A6A] text-[11px] font-medium text-[#7DD3FC] hover:text-white rounded cursor-pointer"
+                    >
+                      <Download className="w-3 h-3" />
+                      Installa CLI
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

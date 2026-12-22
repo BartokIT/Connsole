@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Default least-privilege capability for Connsole main window","local":true,"windows":["main"],"permissions":["core:default"]}}

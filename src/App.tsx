@@ -1,4 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import {
   Bot,
   Columns2,
@@ -16,7 +17,6 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
-import appLogo from './assets/images/conduit_app_logo_1797872520961.jpg';
 import { AiAgentTabView } from './components/AiAgentTabView';
 import { BlueprintView } from './components/BlueprintView';
 import {
@@ -46,6 +46,7 @@ import { TERMINAL_THEMES } from './data/terminalThemes';
 import {
   AiAgentId,
   AiAgentMessage,
+  AiAgentProvider,
   AiPermissionRequest,
   AiToolCallRecord,
   AppTopView,
@@ -78,6 +79,7 @@ import {
   mutateFileSystem,
 } from './utils/shellEngine';
 import { mergeImportedData } from './utils/sessionYaml';
+import { AcpStreamEvent, isTauriRuntime, tauriBridge } from './lib/tauriBridge';
 
 const STORAGE_KEYS = {
   sessions: 'micaterm_sessions_v2',
@@ -86,6 +88,21 @@ const STORAGE_KEYS = {
   macros: 'micaterm_macros_v1',
   env: 'micaterm_env_v1',
   mcp: 'connsole_mcp_v1',
+};
+
+const CMD_INSTALLER_SESSION: SessionProfile = {
+  id: '__connsole_cmd_installer__',
+  name: 'Prompt dei comandi (CMD)',
+  folderId: null,
+  protocol: 'cmd',
+  host: 'localhost',
+  port: 0,
+  username: 'local',
+  authMethod: 'agent',
+  defaultPath: '',
+  termType: 'xterm-256color',
+  trueColor: true,
+  osc52Clipboard: false,
 };
 
 function makeId(prefix: string): string {
@@ -206,7 +223,15 @@ export default function App() {
   const [localMcp, setLocalMcp] = useState<LocalMcpState>(() =>
     loadStored(STORAGE_KEYS.mcp, INITIAL_LOCAL_MCP_STATE)
   );
-  const aiAgents = DEFAULT_AI_AGENTS;
+  const [aiAgents, setAiAgents] = useState<AiAgentProvider[]>(DEFAULT_AI_AGENTS);
+  const acpSessionMapRef = useRef<Record<string, string>>({});
+  const tabAutoApproveRef = useRef<Record<string, boolean>>({});
+  const [mcpProposal, setMcpProposal] = useState<{
+    proposalId: string;
+    ptyId: string;
+    command: string;
+    reason: string;
+  } | null>(null);
 
   const [hostFsMap, setHostFsMap] = useState<HostFileSystems>(INITIAL_HOST_FS);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -303,6 +328,16 @@ export default function App() {
   } | null>(null);
   const [renamingTabId, setRenamingTabId] = useState<string | null>(null);
   const [renamingTabValue, setRenamingTabValue] = useState('');
+  const [allowOsc52Policy, setAllowOsc52Policy] = useState(true);
+  const [sqliteHydrated, setSqliteHydrated] = useState(!isTauriRuntime());
+  const [panePtyMap, setPanePtyMap] = useState<Record<string, string>>({});
+  const [liveSftpChildren, setLiveSftpChildren] = useState<VirtualFileNode[] | null>(null);
+  const [sftpRefreshTick, setSftpRefreshTick] = useState(0);
+  const [pendingDelete, setPendingDelete] = useState<
+    | { kind: 'session'; id: string; name: string }
+    | { kind: 'folder'; id: string; name: string }
+    | null
+  >(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -320,6 +355,128 @@ export default function App() {
   const notify = useCallback((msg: string) => {
     setToastMessage(msg);
   }, []);
+
+  // All'avvio nel runtime desktop Tauri v2, rileva il profilo Windows/Citrix/RDSH
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let cancelled = false;
+    tauriBridge
+      .getRuntimeProfile()
+      .then((profile) => {
+        if (cancelled) return;
+        if (profile.isRemoteSession || profile.isCitrixIca) {
+          setEnvProfile((prev) =>
+            prev.citrixRdshMode ? prev : { ...prev, citrixRdshMode: true }
+          );
+          notify(
+            `Modalità Citrix/RDSH attivata automaticamente (${profile.sessionName}, Session ID ${profile.windowsSessionId}).`
+          );
+        }
+      })
+      .catch(() => {
+        // Ignora errori se il profilo runtime non è disponibile
+      });
+    tauriBridge
+      .getEnterprisePolicy()
+      .then((policy) => {
+        if (cancelled) return;
+        setAllowOsc52Policy(policy.allowOsc52Clipboard ?? true);
+      })
+      .catch(() => {
+        // Ignora errori se la policy non è disponibile
+      });
+
+    // Scopri gli agenti AI ACP realmente installati nel PATH dell'host Windows
+    tauriBridge
+      .discoverHostAgents()
+      .then((detected) => {
+        if (cancelled || !Array.isArray(detected)) return;
+        const detectedMap = new Map(detected.map((a) => [a.id, a.detectedOnHost]));
+        setAiAgents((prev) =>
+          prev.map((provider) => ({
+            ...provider,
+            detectedOnHost: detectedMap.get(provider.id) ?? false,
+          }))
+        );
+      })
+      .catch(() => {});
+
+    // Sincronizza stato iniziale del Server MCP locale
+    tauriBridge
+      .mcpGetStatus()
+      .then((status) => {
+        if (cancelled) return;
+        setLocalMcp((prev) => ({
+          ...prev,
+          enabled: status.enabled,
+          port: status.port ?? prev.port,
+          transport: status.transport === 'named-pipe' ? 'named-pipe' : 'loopback-http',
+          authTokenPreview: status.authTokenPreview || prev.authTokenPreview,
+          permissions: status.permissions,
+        }));
+      })
+      .catch(() => {});
+
+    // Ascolta proposte comandi MCP (richiedono sempre approvazione esplicita UI)
+    let unlistenProposal: (() => void) | null = null;
+    listen<{ proposalId: string; ptyId: string; command: string; reason: string }>(
+      'mcp-command-proposal',
+      (event) => {
+        if (!cancelled && event.payload) {
+          setMcpProposal(event.payload);
+          setLocalMcp((prev) => ({ ...prev, totalCalls: prev.totalCalls + 1 }));
+        }
+      }
+    )
+      .then((unlisten) => {
+        if (cancelled) {
+          unlisten();
+        } else {
+          unlistenProposal = unlisten;
+        }
+      })
+      .catch(() => {});
+
+    // Carica cartelle, sessioni, tunnel e macro da SQLite (%APPDATA%\Connsole\connsole.db)
+    tauriBridge
+      .storageLoadWorkspace()
+      .then((snapshot) => {
+        if (cancelled) return;
+        if (snapshot) {
+          setFolders(snapshot.folders as SessionFolder[]);
+          setSessions(snapshot.sessions as SessionProfile[]);
+          setTunnels(snapshot.tunnels as SshTunnel[]);
+          setMacros(snapshot.macros as MacroItem[]);
+        }
+        setSqliteHydrated(true);
+      })
+      .catch(() => {
+        if (!cancelled) setSqliteHydrated(true);
+      });
+
+    return () => {
+      cancelled = true;
+      if (unlistenProposal) unlistenProposal();
+    };
+  }, [notify]);
+
+  // Persistenza SQLite atomica (journal_mode = DELETE) quando in runtime Tauri
+  useEffect(() => {
+    if (!isTauriRuntime() || !sqliteHydrated) return;
+    const timer = window.setTimeout(() => {
+      tauriBridge
+        .storageSaveWorkspace({
+          folders,
+          sessions,
+          tunnels,
+          macros,
+        })
+        .catch(() => {
+          // Ignora errori transitori di scrittura
+        });
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [folders, sessions, tunnels, macros, sqliteHydrated]);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -397,6 +554,60 @@ export default function App() {
     if (!activePane) return sessions[0];
     return sessions.find((s) => s.id === activePane.sessionId) || sessions[0];
   }, [activePane, sessions]);
+
+  const activeSshPtyId = useMemo(() => {
+    if (!activePane || activeSession?.protocol !== 'ssh') return null;
+    return panePtyMap[activePane.paneId] || null;
+  }, [activePane, activeSession?.protocol, panePtyMap]);
+
+  // Carica elenco SFTP reale dal sottosistema russh-sftp multiplexato quando in Tauri runtime
+  useEffect(() => {
+    if (!isTauriRuntime() || !activeSshPtyId) {
+      setLiveSftpChildren(null);
+      return;
+    }
+    let cancelled = false;
+    const mapEntries = (entries: { name: string; entryType: 'dir' | 'file'; permissions: string; size: number; modified: string }[]) =>
+      entries.map((entry) => ({
+        name: entry.name,
+        type: entry.entryType,
+        permissions: entry.permissions,
+        size: entry.size,
+        modified: entry.modified,
+      }));
+
+    tauriBridge
+      .sftpListDir(activeSshPtyId, sftpPath)
+      .then((entries) => {
+        if (cancelled) return;
+        setLiveSftpChildren(mapEntries(entries));
+      })
+      .catch(() => {
+        if (cancelled) return;
+        // Se il percorso corrente (es. /home/deploy iniziale) non esiste sull'host, risolvi la home reale
+        tauriBridge
+          .sftpCanonicalize(activeSshPtyId, '.')
+          .then((homePath) => {
+            if (cancelled) return;
+            if (homePath && homePath !== sftpPath) {
+              setSftpPath(homePath);
+            }
+            return tauriBridge.sftpListDir(activeSshPtyId, homePath || '.');
+          })
+          .then((entries) => {
+            if (cancelled || !entries) return;
+            setLiveSftpChildren(mapEntries(entries));
+          })
+          .catch(() => {
+            if (!cancelled) {
+              setLiveSftpChildren([]);
+            }
+          });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeSshPtyId, sftpPath, sftpRefreshTick]);
 
   // Keep SFTP folder synced when switching active SSH pane (only if followTerminalFolder and not in TUI)
   useEffect(() => {
@@ -532,11 +743,432 @@ export default function App() {
     }
   };
 
+  const handleAcpStreamEvent = useCallback((tabId: string, event: AcpStreamEvent) => {
+    const now = new Date().toLocaleTimeString('it-IT', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+
+    if (event.kind === 'stderr') {
+      const line = (event.payload as { line?: string })?.line || '';
+      const trimmed = line.trim();
+      if (
+        !trimmed ||
+        trimmed.startsWith('[session/') ||
+        trimmed.startsWith('[authStatus]')
+      ) {
+        return;
+      }
+      setTabs((prev) =>
+        prev.map((tab) =>
+          tab.tabId === tabId && tab.agentState
+            ? {
+                ...tab,
+                agentState: {
+                  ...tab.agentState,
+                  messages: [
+                    ...tab.agentState.messages,
+                    {
+                      id: makeId('ai-err'),
+                      role: 'system',
+                      timestamp: now,
+                      text: `[acp-stderr] ${line}`,
+                    },
+                  ],
+                },
+              }
+            : tab
+        )
+      );
+      return;
+    }
+
+    if (event.kind === 'exit') {
+      delete acpSessionMapRef.current[tabId];
+      setTabs((prev) =>
+        prev.map((tab) =>
+          tab.tabId === tabId && tab.agentState
+            ? {
+                ...tab,
+                agentState: {
+                  ...tab.agentState,
+                  messages: [
+                    ...tab.agentState.messages,
+                    {
+                      id: makeId('ai-exit'),
+                      role: 'system',
+                      timestamp: now,
+                      text: 'Processo agente ACP terminato.',
+                    },
+                  ],
+                },
+              }
+            : tab
+        )
+      );
+      return;
+    }
+
+    // event.kind === 'rpc' (JSON-RPC 2.0 ACP)
+    const rpc = event.payload as Record<string, unknown>;
+    const resultObj = rpc?.result as Record<string, unknown> | undefined;
+    if (resultObj && (resultObj.models || resultObj.configOptions)) {
+      const modelsBlock = resultObj.models as Record<string, unknown> | undefined;
+      let parsedModels: { id: string; name: string; description?: string }[] = [];
+      let currentModelId: string | undefined;
+
+      if (modelsBlock && Array.isArray(modelsBlock.availableModels)) {
+        parsedModels = (modelsBlock.availableModels as Array<Record<string, unknown>>)
+          .map((m) => ({
+            id: String(m.modelId || m.id || ''),
+            name: String(m.name || m.modelId || m.id || ''),
+            description: typeof m.description === 'string' ? m.description : undefined,
+          }))
+          .filter((m) => m.id.length > 0);
+        if (typeof modelsBlock.currentModelId === 'string') {
+          currentModelId = modelsBlock.currentModelId;
+        }
+      } else if (Array.isArray(resultObj.configOptions)) {
+        const modelOpt = (resultObj.configOptions as Array<Record<string, unknown>>).find(
+          (opt) => opt.category === 'model' || opt.id === 'model'
+        );
+        if (modelOpt && Array.isArray(modelOpt.options)) {
+          parsedModels = (modelOpt.options as Array<Record<string, unknown>>)
+            .map((o) => ({
+              id: String(o.value || o.id || ''),
+              name: String(o.name || o.value || o.id || ''),
+              description: typeof o.description === 'string' ? o.description : undefined,
+            }))
+            .filter((m) => m.id.length > 0);
+          if (typeof modelOpt.currentValue === 'string') {
+            currentModelId = modelOpt.currentValue;
+          }
+        }
+      }
+
+      if (parsedModels.length > 0 || currentModelId) {
+        setTabs((prev) =>
+          prev.map((tab) =>
+            tab.tabId === tabId && tab.agentState
+              ? {
+                  ...tab,
+                  agentState: {
+                    ...tab.agentState,
+                    availableModels:
+                      parsedModels.length > 0
+                        ? parsedModels
+                        : tab.agentState.availableModels,
+                    currentModelId: currentModelId || tab.agentState.currentModelId,
+                  },
+                }
+              : tab
+          )
+        );
+      }
+    }
+
+    const method = typeof rpc?.method === 'string' ? rpc.method : '';
+    const params = (rpc?.params as Record<string, unknown>) || {};
+
+    if (method === 'session/request_permission') {
+      const toolCall = (params.toolCall as Record<string, unknown>) || {};
+      const title =
+        (typeof toolCall.title === 'string' && toolCall.title) ||
+        (typeof params.title === 'string' && params.title) ||
+        'Richiesta approvazione ACP';
+      const detail =
+        (typeof params.description === 'string' && params.description) ||
+        'L\'agente locale richiede conferma prima di procedere.';
+      const cmd =
+        typeof toolCall.command === 'string'
+          ? toolCall.command
+          : typeof (toolCall.rawInput as Record<string, unknown>)?.command === 'string'
+            ? String((toolCall.rawInput as Record<string, unknown>).command)
+            : undefined;
+
+      const options = Array.isArray(params.options)
+        ? (params.options as Array<Record<string, unknown>>)
+        : [];
+      const allowOpt =
+        options.find((o) => String(o.kind || '') === 'allow_once') ||
+        options.find((o) => String(o.kind || '').startsWith('allow')) ||
+        options.find((o) => {
+          const oid = String(o.optionId || '').toLowerCase();
+          return oid.includes('allow') || oid.includes('approve') || oid.includes('yes');
+        }) ||
+        options[0];
+      const allowOptionId =
+        typeof allowOpt?.optionId === 'string' ? allowOpt.optionId : undefined;
+
+      const autoApprove = Boolean(tabAutoApproveRef.current[tabId]);
+      const nativeAcpId = acpSessionMapRef.current[tabId];
+      if (autoApprove && nativeAcpId && isTauriRuntime()) {
+        tauriBridge
+          .acpRespondPermission(nativeAcpId, rpc.id, true, allowOptionId)
+          .catch(() => {});
+      }
+
+      const permMsg: AiAgentMessage = {
+        id: makeId('ai-perm'),
+        role: 'assistant',
+        timestamp: now,
+        text: autoApprove
+          ? 'Autorizzazione approvata automaticamente (modalità Auto-Approva attiva).'
+          : 'Richiesta di autorizzazione ricevuta dall\'agente ACP.',
+        permissionRequest: {
+          id: makeId('perm'),
+          rpcId: rpc.id,
+          allowOptionId,
+          kind: cmd ? 'run-in-ssh-tab' : 'apply-host-patch',
+          title,
+          detail,
+          command: cmd,
+          status: autoApprove ? 'approved' : 'pending',
+        },
+      };
+      setTabs((prev) =>
+        prev.map((tab) =>
+          tab.tabId === tabId && tab.agentState
+            ? {
+                ...tab,
+                agentState: {
+                  ...tab.agentState,
+                  messages: [...tab.agentState.messages, permMsg],
+                },
+              }
+            : tab
+        )
+      );
+      return;
+    }
+
+    if (method === 'session/update') {
+      const update = (params.update as Record<string, unknown>) || params;
+      const updateKind = String(update.sessionUpdate || update.type || '');
+
+      if (updateKind === 'available_commands_update' && Array.isArray(update.availableCommands)) {
+        const parsedCmds = (update.availableCommands as Array<Record<string, unknown>>)
+          .map((c) => ({
+            name: String(c.name || '').replace(/^\//, ''),
+            description: String(c.description || ''),
+            hint:
+              typeof (c.input as Record<string, unknown>)?.hint === 'string'
+                ? String((c.input as Record<string, unknown>).hint)
+                : undefined,
+            source: 'agent' as const,
+          }))
+          .filter((c) => c.name.length > 0);
+
+        setTabs((prev) =>
+          prev.map((tab) =>
+            tab.tabId === tabId && tab.agentState
+              ? {
+                  ...tab,
+                  agentState: { ...tab.agentState, availableCommands: parsedCmds },
+                }
+              : tab
+          )
+        );
+        return;
+      }
+
+      if (updateKind === 'current_model_update' && typeof update.modelId === 'string') {
+        const nextModelId = update.modelId;
+        setTabs((prev) =>
+          prev.map((tab) =>
+            tab.tabId === tabId && tab.agentState
+              ? {
+                  ...tab,
+                  agentState: { ...tab.agentState, currentModelId: nextModelId },
+                }
+              : tab
+          )
+        );
+        return;
+      }
+
+      const contentObj = (update.content as Record<string, unknown>) || {};
+      const deltaText =
+        (typeof contentObj.text === 'string' && contentObj.text) ||
+        (typeof update.text === 'string' && update.text) ||
+        '';
+
+      if (
+        (updateKind === 'agent_message_chunk' || updateKind === 'message_chunk' || deltaText) &&
+        deltaText
+      ) {
+        setTabs((prev) =>
+          prev.map((tab) => {
+            if (tab.tabId !== tabId || !tab.agentState) return tab;
+            const msgs = [...tab.agentState.messages];
+            const last = msgs[msgs.length - 1];
+            if (last && last.role === 'assistant' && !last.permissionRequest) {
+              msgs[msgs.length - 1] = { ...last, text: last.text + deltaText };
+            } else {
+              msgs.push({
+                id: makeId('ai-ast'),
+                role: 'assistant',
+                timestamp: now,
+                text: deltaText,
+              });
+            }
+            return { ...tab, agentState: { ...tab.agentState, messages: msgs } };
+          })
+        );
+        return;
+      }
+
+      if (updateKind === 'tool_call' || updateKind === 'tool_call_update') {
+        const toolName = String(update.title || update.name || update.toolCallId || 'acp/tool');
+        const statusStr = String(update.status || 'done');
+        const tcRecord: AiToolCallRecord = {
+          id: String(update.toolCallId || makeId('tc')),
+          toolName,
+          source: toolName.toLowerCase().includes('connsole') ? 'mcp-connsole' : 'acp',
+          summary: String(update.kind || statusStr),
+          outputPreview:
+            typeof update.rawOutput === 'string'
+              ? update.rawOutput
+              : update.rawOutput
+                ? JSON.stringify(update.rawOutput, null, 2)
+                : undefined,
+          status: statusStr === 'failed' ? 'blocked' : 'done',
+        };
+        setTabs((prev) =>
+          prev.map((tab) => {
+            if (tab.tabId !== tabId || !tab.agentState) return tab;
+            const msgs = [...tab.agentState.messages];
+            const last = msgs[msgs.length - 1];
+            if (last && last.role === 'assistant' && !last.permissionRequest) {
+              const existing = last.toolCalls || [];
+              const idx = existing.findIndex((t) => t.id === tcRecord.id);
+              const nextTools =
+                idx >= 0
+                  ? existing.map((t, i) => (i === idx ? tcRecord : t))
+                  : [...existing, tcRecord];
+              msgs[msgs.length - 1] = { ...last, toolCalls: nextTools };
+            } else {
+              msgs.push({
+                id: makeId('ai-ast'),
+                role: 'assistant',
+                timestamp: now,
+                text: '',
+                toolCalls: [tcRecord],
+              });
+            }
+            return { ...tab, agentState: { ...tab.agentState, messages: msgs } };
+          })
+        );
+      }
+    }
+  }, []);
+
+  const startNativeAcpSession = useCallback(
+    (tabId: string, agentId: AiAgentId, hostCwd: string) => {
+      if (!isTauriRuntime()) return;
+      const existing = acpSessionMapRef.current[tabId];
+      if (existing) {
+        delete acpSessionMapRef.current[tabId];
+        tauriBridge.acpCloseSession(existing).catch(() => {});
+      }
+      tauriBridge
+        .acpStartSession({ agentId, hostCwd }, (ev) => handleAcpStreamEvent(tabId, ev))
+        .then((res) => {
+          acpSessionMapRef.current[tabId] = res.acpSessionId;
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          const now = new Date().toLocaleTimeString('it-IT', {
+            hour: '2-digit',
+            minute: '2-digit',
+          });
+          setTabs((prev) =>
+            prev.map((tab) =>
+              tab.tabId === tabId && tab.agentState
+                ? {
+                    ...tab,
+                    agentState: {
+                      ...tab.agentState,
+                      messages: [
+                        ...tab.agentState.messages,
+                        {
+                          id: makeId('ai-err'),
+                          role: 'system',
+                          timestamp: now,
+                          text: `[ACP host] ${msg}`,
+                        },
+                      ],
+                    },
+                  }
+                : tab
+            )
+          );
+        });
+    },
+    [handleAcpStreamEvent]
+  );
+
+  const handleRefreshAiAgents = useCallback(() => {
+    if (!isTauriRuntime()) {
+      notify('Scansione PATH host disponibile nel runtime desktop Windows.');
+      return;
+    }
+    tauriBridge
+      .discoverHostAgents()
+      .then((detected) => {
+        const detectedMap = new Map(detected.map((a) => [a.id, a.detectedOnHost]));
+        setAiAgents((prev) =>
+          prev.map((provider) => ({
+            ...provider,
+            detectedOnHost: detectedMap.get(provider.id) ?? false,
+          }))
+        );
+        const count = detected.filter((a) => a.detectedOnHost).length;
+        notify(`Scansione PATH completata: ${count} agenti ACP rilevati sull'host.`);
+      })
+      .catch(() => {});
+  }, [notify]);
+
+  const handleInstallAiAgent = useCallback(
+    (agent: AiAgentProvider) => {
+      const pane: TerminalPane = {
+        ...createPaneFromSession(CMD_INSTALLER_SESSION),
+        outputLines: [
+          {
+            id: makeId('ln'),
+            text: `Installazione ${agent.name} (${agent.command}) — Prompt dei comandi (cmd.exe)`,
+            tone: 'accent',
+          },
+          {
+            id: makeId('ln'),
+            text: `Comando: ${agent.installCommand}`,
+            tone: 'info',
+          },
+        ],
+        initialCommand: agent.installCommand,
+      };
+      const tabId = makeId('tab-install');
+      const newTab: WorkspaceTab = {
+        tabId,
+        title: `Installa ${agent.name}`,
+        layout: 'single',
+        panes: [pane],
+        activePaneId: pane.paneId,
+      };
+      setTabs((prev) => [...prev, newTab]);
+      setActiveTabId(tabId);
+      setTopView('prototype');
+      notify(`Avviata installazione di '${agent.name}' nel Prompt dei comandi (CMD).`);
+    },
+    [notify]
+  );
+
   const handleOpenAiAgentTab = (agentId: AiAgentId = 'antigravity') => {
     const provider = aiAgents.find((a) => a.id === agentId) || aiAgents[0];
-    const defaultHostCwd = 'C:\\Users\\claudio\\Projects\\infra-ops';
+    const defaultHostCwd = 'C:\\Users\\Public';
+    const tabId = makeId('tab-ai');
     const newTab: WorkspaceTab = {
-      tabId: makeId('tab-ai'),
+      tabId,
       title: provider.name,
       kind: 'ai-agent',
       layout: 'single',
@@ -551,8 +1183,11 @@ export default function App() {
       },
     };
     setTabs((prev) => [...prev, newTab]);
-    setActiveTabId(newTab.tabId);
+    setActiveTabId(tabId);
     setTopView('prototype');
+    if (isTauriRuntime()) {
+      startNativeAcpSession(tabId, provider.id, defaultHostCwd);
+    }
     notify(
       `Tab agente locale '${provider.name}' avviato sull'host (${provider.command}${
         provider.args.length ? ` ${provider.args.join(' ')}` : ''
@@ -575,6 +1210,29 @@ export default function App() {
       text: promptText,
       timestamp: now,
     };
+
+    const nativeAcpId = acpSessionMapRef.current[tabId];
+    if (isTauriRuntime() && nativeAcpId) {
+      setTabs((prev) =>
+        prev.map((tab) =>
+          tab.tabId === tabId && tab.agentState
+            ? {
+                ...tab,
+                agentState: {
+                  ...tab.agentState,
+                  mcpConnected: localMcp.enabled,
+                  messages: [...tab.agentState.messages, userMsg],
+                },
+              }
+            : tab
+        )
+      );
+      tauriBridge.acpSendPrompt(nativeAcpId, promptText).catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        notify(`Errore invio prompt ACP: ${msg}`);
+      });
+      return;
+    }
 
     const lower = promptText.toLowerCase();
     const wantsMcpContext =
@@ -731,6 +1389,21 @@ export default function App() {
       minute: '2-digit',
     });
 
+    const nativeAcpId = acpSessionMapRef.current[tabId];
+    if (isTauriRuntime() && nativeAcpId && permission.rpcId !== undefined) {
+      tauriBridge
+        .acpRespondPermission(
+          nativeAcpId,
+          permission.rpcId,
+          decision === 'approved',
+          permission.allowOptionId
+        )
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          notify(`Errore invio risposta permesso ACP: ${msg}`);
+        });
+    }
+
     if (
       decision === 'approved' &&
       permission.kind === 'run-in-ssh-tab' &&
@@ -761,9 +1434,9 @@ export default function App() {
       timestamp: now,
       text:
         decision === 'approved'
-          ? permission.kind === 'run-in-ssh-tab'
+          ? permission.kind === 'run-in-ssh-tab' && permission.targetTabTitle
             ? `Permesso approvato: comando "${permission.command}" inviato al tab "${permission.targetTabTitle}" via MCP.`
-            : `Permesso approvato: patch applicata localmente su ${permission.filePath}.`
+            : `Permesso approvato per "${permission.filePath || permission.title}".`
           : `Permesso rifiutato dall'utente per "${permission.title}".`,
     };
 
@@ -906,14 +1579,15 @@ export default function App() {
   };
 
   const handleCloseTab = (tabId: string) => {
-    if (tabs.length <= 1) {
-      notify('Mantieni almeno una scheda aperta nel workspace.');
-      return;
+    const acpId = acpSessionMapRef.current[tabId];
+    if (acpId && isTauriRuntime()) {
+      delete acpSessionMapRef.current[tabId];
+      tauriBridge.acpCloseSession(acpId).catch(() => {});
     }
     const remaining = tabs.filter((t) => t.tabId !== tabId);
     setTabs(remaining);
     if (activeTabId === tabId) {
-      setActiveTabId(remaining[0].tabId);
+      setActiveTabId(remaining[0]?.tabId || '');
     }
   };
 
@@ -941,6 +1615,111 @@ export default function App() {
     setTabContextMenu({ tabId, x: clampedX, y: clampedY });
   };
 
+  const startNativeTunnel = useCallback(
+    (tunnel: SshTunnel, sourceNote?: string) => {
+      if (!isTauriRuntime()) return;
+      tauriBridge
+        .startTunnel({
+          id: tunnel.id,
+          sessionId: tunnel.sessionId,
+          tunnelType: tunnel.type,
+          localPort: tunnel.localPort,
+          remoteHost: tunnel.remoteHost,
+          remotePort: tunnel.remotePort,
+          allowEphemeralFallback: envProfile.citrixRdshMode,
+        })
+        .then((info) => {
+          setTunnels((prev) =>
+            prev.map((t) =>
+              t.id === tunnel.id
+                ? {
+                    ...t,
+                    active: true,
+                    ephemeralPort: info.usedEphemeralFallback
+                      ? info.boundLocalPort
+                      : undefined,
+                  }
+                : t
+            )
+          );
+          notify(
+            `Tunnel '${tunnel.name}' attivo su 127.0.0.1:${info.boundLocalPort}${
+              info.usedEphemeralFallback ? ' (porta effimera RDSH)' : ''
+            }${sourceNote ? ` · ${sourceNote}` : ''}.`
+          );
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          notify(`Errore avvio tunnel '${tunnel.name}': ${msg}`);
+        });
+    },
+    [envProfile.citrixRdshMode, notify]
+  );
+
+  const handleToggleTunnel = useCallback(
+    (id: string) => {
+      const target = tunnels.find((t) => t.id === id);
+      if (!target) return;
+      if (!isTauriRuntime()) {
+        setTunnels((prev) =>
+          prev.map((t) =>
+            t.id === id
+              ? {
+                  ...t,
+                  active: !t.active,
+                  transferredKb: !t.active ? t.transferredKb + 64 : t.transferredKb,
+                }
+              : t
+          )
+        );
+        return;
+      }
+      if (target.active) {
+        tauriBridge
+          .stopTunnel(id)
+          .then(() => {
+            setTunnels((prev) =>
+              prev.map((t) =>
+                t.id === id ? { ...t, active: false, ephemeralPort: undefined } : t
+              )
+            );
+            notify(`Tunnel '${target.name}' arrestato.`);
+          })
+          .catch((err: unknown) => {
+            const msg = err instanceof Error ? err.message : String(err);
+            notify(`Errore arresto tunnel '${target.name}': ${msg}`);
+          });
+      } else {
+        startNativeTunnel(target);
+      }
+    },
+    [tunnels, notify, startNativeTunnel]
+  );
+
+  const handlePanePtyReady = useCallback(
+    (paneId: string, session: SessionProfile, ptyId: string | null) => {
+      setPanePtyMap((prev) => {
+        const next = { ...prev };
+        if (ptyId) {
+          next[paneId] = ptyId;
+        } else {
+          delete next[paneId];
+        }
+        return next;
+      });
+      if (ptyId && session.protocol === 'ssh' && isTauriRuntime()) {
+        const resolved = resolveSessionSettings(session, folders);
+        const autoTunnel = resolved.autoTunnelId
+          ? tunnels.find((t) => t.id === resolved.autoTunnelId) || null
+          : null;
+        if (autoTunnel && !autoTunnel.active) {
+          startNativeTunnel(autoTunnel, formatSourceLabel(resolved.autoTunnelSource));
+        }
+      }
+    },
+    [folders, tunnels, startNativeTunnel]
+  );
+
   const handleBroadcastMultiExec = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeTab || !multiExecInput.trim()) return;
@@ -952,6 +1731,27 @@ export default function App() {
       return;
     }
     const cmd = multiExecInput.trim();
+    if (isTauriRuntime()) {
+      const ptyIds = targets
+        .map((p) => panePtyMap[p.paneId])
+        .filter((id): id is string => Boolean(id));
+      if (ptyIds.length === 0) {
+        notify('Nessuna sessione PTY/SSH attiva pronta per Multi-Exec.');
+        return;
+      }
+      const bytes = new TextEncoder().encode(`${cmd}\r`);
+      tauriBridge
+        .broadcastMultiExec(ptyIds, bytes)
+        .then((delivered) => {
+          notify(`Multi-Exec inviato a ${delivered} terminali.`);
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          notify(`Errore Multi-Exec: ${msg}`);
+        });
+      setMultiExecInput('');
+      return;
+    }
     targets.forEach((p, idx) => {
       runCommandInPane(activeTab.tabId, p.paneId, cmd, idx === 0);
     });
@@ -959,7 +1759,8 @@ export default function App() {
     notify(`Multi-Exec inviato a ${targets.length} terminali.`);
   };
 
-  const handleSaveSession = (saved: SessionProfile) => {
+  const handleSaveSession = (saved: SessionProfile, vaultSecret?: string) => {
+    const isNew = !editingSession;
     setSessions((prev) => {
       const exists = prev.some((s) => s.id === saved.id);
       return exists
@@ -972,13 +1773,52 @@ export default function App() {
         [saved.id]: cloneNode(INITIAL_HOST_FS['sess-prod-api']),
       }));
     }
-    if (!editingSession) {
-      handleOpenSessionTab(saved);
-      notify(`Sessione '${saved.name}' creata e aperta.`);
+
+    const finalizeSave = () => {
+      if (isNew) {
+        handleOpenSessionTab(saved);
+        notify(`Sessione '${saved.name}' creata e aperta.`);
+      } else {
+        notify(`Profilo '${saved.name}' aggiornato.`);
+      }
+    };
+
+    if (
+      vaultSecret &&
+      isTauriRuntime() &&
+      (saved.authMethod === 'credential-manager' || saved.authMethod === 'portable-vault')
+    ) {
+      const secretKey = `ssh:${saved.id}:${saved.username}`;
+      tauriBridge
+        .vaultStoreSecret(saved.authMethod, secretKey, vaultSecret)
+        .then(() => {
+          finalizeSave();
+          notify(
+            `Credenziale per '${saved.name}' salvata in ${
+              saved.authMethod === 'credential-manager'
+                ? 'Windows Credential Manager (DPAPI)'
+                : 'Portable Encrypted Vault'
+            }.`
+          );
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          notify(`Errore salvataggio credenziale nel Vault: ${msg}`);
+        });
     } else {
-      notify(`Profilo '${saved.name}' aggiornato.`);
+      finalizeSave();
     }
     setEditingSession(null);
+  };
+
+  const requestDeleteSession = (id: string) => {
+    if (sessions.length <= 1) {
+      notify('Deve rimanere almeno una sessione salvata.');
+      return;
+    }
+    const target = sessions.find((s) => s.id === id);
+    if (!target) return;
+    setPendingDelete({ kind: 'session', id, name: target.name });
   };
 
   const handleDeleteSession = (id: string) => {
@@ -1023,6 +1863,12 @@ export default function App() {
       setFolders((prev) => [...prev, newFolder]);
       notify(`Cartella '${payload.name}' creata.`);
     }
+  };
+
+  const requestDeleteFolder = (id: string) => {
+    const target = folders.find((f) => f.id === id);
+    if (!target) return;
+    setPendingDelete({ kind: 'folder', id, name: target.name });
   };
 
   const handleDeleteFolder = (id: string) => {
@@ -1087,7 +1933,25 @@ export default function App() {
       activeSession?.protocol === 'ssh' &&
       !activePane.activeTuiMode
     ) {
-      runCommandInPane(activeTab.tabId, activePane.paneId, `cd ${newPath}`, false);
+      if (isTauriRuntime() && activeSshPtyId) {
+        const escaped = newPath.replace(/"/g, '\\"');
+        const bytes = new TextEncoder().encode(`cd "${escaped}"\r`);
+        tauriBridge.writePtyInput(activeSshPtyId, bytes, true).catch(() => {});
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.tabId === activeTab.tabId
+              ? {
+                  ...t,
+                  panes: t.panes.map((p) =>
+                    p.paneId === activePane.paneId ? { ...p, cwd: newPath } : p
+                  ),
+                }
+              : t
+          )
+        );
+      } else {
+        runCommandInPane(activeTab.tabId, activePane.paneId, `cd ${newPath}`, false);
+      }
     }
   };
 
@@ -1097,6 +1961,24 @@ export default function App() {
     node: VirtualFileNode
   ) => {
     const sess = sessions.find((s) => s.id === sessionId);
+    if (isTauriRuntime() && activeSshPtyId) {
+      tauriBridge
+        .sftpReadFile(activeSshPtyId, fullPath)
+        .then((content) => {
+          setSftpEditorState({
+            sessionId,
+            sessionName: sess?.name || 'SSH',
+            fullPath,
+            fileName: node.name,
+            content,
+          });
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          notify(`Errore apertura file SFTP: ${msg}`);
+        });
+      return;
+    }
     setSftpEditorState({
       sessionId,
       sessionName: sess?.name || 'SSH',
@@ -1111,6 +1993,19 @@ export default function App() {
     fullPath: string,
     newContent: string
   ) => {
+    if (isTauriRuntime() && activeSshPtyId) {
+      tauriBridge
+        .sftpWriteFile(activeSshPtyId, fullPath, newContent)
+        .then(() => {
+          setSftpRefreshTick((v) => v + 1);
+          notify(`File ${fullPath} salvato sul server via SFTP.`);
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          notify(`Errore salvataggio SFTP: ${msg}`);
+        });
+      return;
+    }
     const root = hostFsMap[sessionId];
     if (!root) return;
     const cloned = cloneNode(root);
@@ -1170,6 +2065,20 @@ export default function App() {
     dirPath: string,
     name: string
   ) => {
+    if (isTauriRuntime() && activeSshPtyId) {
+      const targetPath = dirPath === '/' ? `/${name}` : `${dirPath}/${name}`;
+      tauriBridge
+        .sftpCreateDir(activeSshPtyId, targetPath)
+        .then(() => {
+          setSftpRefreshTick((v) => v + 1);
+          notify(`Cartella SFTP '${name}' creata.`);
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          notify(`Errore creazione cartella SFTP: ${msg}`);
+        });
+      return;
+    }
     const root = hostFsMap[sessionId];
     if (!root) return;
     const res = mutateFileSystem(root, dirPath, (dir) => {
@@ -1221,6 +2130,22 @@ export default function App() {
     dirPath: string,
     name: string
   ) => {
+    if (isTauriRuntime() && activeSshPtyId) {
+      const targetPath = dirPath === '/' ? `/${name}` : `${dirPath}/${name}`;
+      const match = liveSftpChildren?.find((c) => c.name === name);
+      const isDir = match?.type === 'dir';
+      tauriBridge
+        .sftpRemove(activeSshPtyId, targetPath, isDir)
+        .then(() => {
+          setSftpRefreshTick((v) => v + 1);
+          notify(`Rimosso '${name}' via SFTP.`);
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          notify(`Errore rimozione SFTP: ${msg}`);
+        });
+      return;
+    }
     const root = hostFsMap[sessionId];
     if (!root) return;
     const res = mutateFileSystem(root, dirPath, (dir) => {
@@ -1235,6 +2160,54 @@ export default function App() {
     }
   };
 
+  const handleDownloadSftpFile = (fileName: string, sizeBytes: number) => {
+    if (!isTauriRuntime() || !activeSshPtyId) {
+      enqueueSimulatedTransfer(fileName, 'download', Math.max(0.4, sizeBytes / 1024));
+      return;
+    }
+    const remotePath = sftpPath === '/' ? `/${fileName}` : `${sftpPath}/${fileName}`;
+    const targetDir =
+      envProfile.citrixRdshMode && envProfile.sftpTransferTarget === 'citrix-client-drive'
+        ? '\\\\Client\\C$\\Downloads'
+        : 'C:\\Users\\Public\\Downloads';
+    const localPath = `${targetDir}\\${fileName}`;
+    const jobId = makeId('xfer');
+    setTransferJobs((prev) => [
+      {
+        id: jobId,
+        fileName,
+        direction: 'download',
+        targetLabel: targetDir,
+        sizeKb: Math.max(0.1, sizeBytes / 1024),
+        progress: 0,
+        status: 'running',
+      },
+      ...prev,
+    ]);
+    tauriBridge
+      .sftpDownloadFile(activeSshPtyId, remotePath, localPath, (prog) => {
+        setTransferJobs((prev) =>
+          prev.map((j) =>
+            j.id === jobId
+              ? {
+                  ...j,
+                  progress: prog.percent,
+                  status: prog.done ? 'completed' : 'running',
+                }
+              : j
+          )
+        );
+      })
+      .then(() => {
+        notify(`Download SFTP completato in ${localPath}`);
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        setTransferJobs((prev) => prev.filter((j) => j.id !== jobId));
+        notify(`Errore download SFTP: ${msg}`);
+      });
+  };
+
   // Macro actions
   const handleRunMacro = (macro: MacroItem) => {
     if (!activeTab || !activePane) return;
@@ -1242,6 +2215,30 @@ export default function App() {
       ? activeTab.panes.filter((p) => p.multiExecSelected && !p.activeTuiMode)
       : [activePane];
     if (targetPanes.length === 0) return;
+
+    if (isTauriRuntime()) {
+      const ptyIds = targetPanes
+        .map((p) => panePtyMap[p.paneId])
+        .filter((id): id is string => Boolean(id));
+      if (ptyIds.length === 0) {
+        notify('Nessuna sessione PTY/SSH attiva pronta per eseguire la macro.');
+        return;
+      }
+      const encoder = new TextEncoder();
+      macro.commands.forEach((cmd, idx) => {
+        window.setTimeout(() => {
+          tauriBridge
+            .broadcastMultiExec(ptyIds, encoder.encode(`${cmd}\r`))
+            .catch(() => {});
+        }, idx * 180);
+      });
+      notify(
+        `Macro '${macro.name}' avviata (${macro.commands.length} comandi sequenziali su ${ptyIds.length} ${
+          ptyIds.length === 1 ? 'terminale' : 'terminali'
+        }).`
+      );
+      return;
+    }
 
     macro.commands.forEach((cmd) => {
       targetPanes.forEach((p) => {
@@ -1279,117 +2276,75 @@ export default function App() {
     [activeTab]
   );
 
+  // Scorciatoie applicative riservate esclusivamente a Ctrl+Shift+*
+  // (lascia passare Ctrl+B, Tab, Esc, Alt+Frecce, F1–F12 al terminale/TUI)
+  useEffect(() => {
+    const handleAppShortcuts = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey) return;
+      const key = e.key.toUpperCase();
+      switch (key) {
+        case 'B':
+          e.preventDefault();
+          setSidebarOpen((prev) => !prev);
+          break;
+        case 'T':
+          e.preventDefault();
+          if (activeSession) {
+            handleOpenSessionTab(activeSession);
+          }
+          break;
+        case 'W':
+          if (activeTab) {
+            e.preventDefault();
+            handleCloseTab(activeTab.tabId);
+          }
+          break;
+        case 'D':
+          if (activeTab && activeTab.kind !== 'ai-agent') {
+            e.preventDefault();
+            openSplitPicker(activeTab.tabId, 'split-vertical', activeSession);
+          }
+          break;
+        case 'E':
+          if (activeTab && activeTab.kind !== 'ai-agent') {
+            e.preventDefault();
+            openSplitPicker(activeTab.tabId, 'split-horizontal', activeSession);
+          }
+          break;
+        case 'M':
+          if (activeTab && activeTab.kind !== 'ai-agent') {
+            e.preventDefault();
+            setMultiExecEnabled((prev) => !prev);
+          }
+          break;
+        case 'A':
+          e.preventDefault();
+          handleOpenAiAgentTab();
+          break;
+        default:
+          break;
+      }
+    };
+    window.addEventListener('keydown', handleAppShortcuts);
+    return () => window.removeEventListener('keydown', handleAppShortcuts);
+  });
+
   return (
     <div
       className={`h-screen flex flex-col bg-[#0D1016] text-[#E6EDF3] overflow-hidden ${
         envProfile.citrixRdshMode ? 'citrix-mode' : ''
       }`}
     >
-      {/* STRICT 3-ZONE TOP BAR CONTRACT */}
-      <header className="h-13 px-5 flex items-center justify-between gap-8 bg-[#12161F] border-b border-[#262E3D] shrink-0">
-        {/* Zone 1: Brand Logo + Single-line Wordmark */}
-        <button
-          type="button"
-          onClick={() => setTopView('prototype')}
-          className="inline-flex items-center gap-2.5 text-base font-bold tracking-tight text-[#E6EDF3] hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <span className="w-7 h-7 rounded-md overflow-hidden border border-[#30405A] bg-[#12161F] shrink-0 flex items-center justify-center">
-            <img
-              src={appLogo}
-              alt="Connsole"
-              referrerPolicy="no-referrer"
-              className="w-full h-full object-cover scale-[1.28]"
-            />
-          </span>
-          <span>Connsole</span>
-        </button>
-
-        {/* Zone 2: 4 Clean Single-Line Nav Links */}
-        <nav className="flex items-center gap-6 text-[13px] font-medium overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => setTopView('prototype')}
-            className={`py-4 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              topView === 'prototype'
-                ? 'border-[#4CC2FF] text-white font-semibold'
-                : 'border-transparent text-[#A8B5C8] hover:text-white'
-            }`}
-          >
-            Prototipo App
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTopView('blueprint');
-              setBlueprintSection('architecture');
-            }}
-            className={`py-4 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              topView === 'blueprint' &&
-              blueprintSection !== 'tui-compat' &&
-              blueprintSection !== 'citrix-rdsh'
-                ? 'border-[#4CC2FF] text-white font-semibold'
-                : 'border-transparent text-[#A8B5C8] hover:text-white'
-            }`}
-          >
-            Blueprint Windows
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTopView('blueprint');
-              setBlueprintSection('tui-compat');
-            }}
-            className={`py-4 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              topView === 'blueprint' && blueprintSection === 'tui-compat'
-                ? 'border-[#4CC2FF] text-white font-semibold'
-                : 'border-transparent text-[#A8B5C8] hover:text-white'
-            }`}
-          >
-            Guida tmux / TUI
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTopView('blueprint');
-              setBlueprintSection('citrix-rdsh');
-            }}
-            className={`py-4 border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              topView === 'blueprint' && blueprintSection === 'citrix-rdsh'
-                ? 'border-[#4CC2FF] text-white font-semibold'
-                : 'border-transparent text-[#A8B5C8] hover:text-white'
-            }`}
-          >
-            Citrix / RDSH
-          </button>
-        </nav>
-
-        {/* Zone 3: 1 Primary CTA Action */}
-        <div className="shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              setEditingSession(null);
-              setDefaultSessionFolderId(null);
-              setSessionModalOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] text-xs font-semibold rounded cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Nuova Sessione
-          </button>
-        </div>
-      </header>
-
-      {/* MAIN VIEWPORT: PROTOTYPE OR BLUEPRINT */}
-      {topView === 'blueprint' ? (
+      {/* MAIN WORKSPACE */}
+      {topView === 'blueprint' && (
         <BlueprintView
           activeSection={blueprintSection}
           onSelectSection={setBlueprintSection}
           onJumpToPrototypeDemo={handleJumpToPrototypeDemo}
           onNotify={notify}
         />
-      ) : (
-        <div className="flex flex-1 min-h-0">
+      )}
+      <div className={topView === 'prototype' ? 'flex flex-1 min-h-0' : 'hidden'}>
           {sidebarOpen && (
             <SidebarPanel
               activeTab={sidebarTab}
@@ -1410,34 +2365,21 @@ export default function App() {
                   defaultParentId: folder.parentId,
                 })
               }
-              onDeleteFolder={handleDeleteFolder}
+              onDeleteFolder={requestDeleteFolder}
               activePane={activePane}
               activeSession={activeSession}
               hostFsMap={hostFsMap}
+              liveSftpChildren={liveSftpChildren}
               sftpPath={sftpPath}
               onChangeSftpPath={handleChangeSftpPath}
               onOpenSftpFile={handleOpenSftpFile}
               onCreateSftpFolder={handleCreateSftpFolder}
               onUploadSimulatedFile={handleUploadSimulatedFile}
-              onDownloadSimulatedFile={(name, size) =>
-                enqueueSimulatedTransfer(name, 'download', Math.max(0.4, size / 1024))
-              }
+              onDownloadSimulatedFile={handleDownloadSftpFile}
               onDeleteSftpNode={handleDeleteSftpNode}
               transferJobs={transferJobs}
               tunnels={tunnels}
-              onToggleTunnel={(id) =>
-                setTunnels((prev) =>
-                  prev.map((t) =>
-                    t.id === id
-                      ? {
-                          ...t,
-                          active: !t.active,
-                          transferredKb: !t.active ? t.transferredKb + 64 : t.transferredKb,
-                        }
-                      : t
-                  )
-                )
-              }
+              onToggleTunnel={handleToggleTunnel}
               onDeleteTunnel={(id) => {
                 setTunnels((prev) => prev.filter((t) => t.id !== id));
                 notify('Tunnel SSH rimosso.');
@@ -1483,7 +2425,7 @@ export default function App() {
                 setEditingSession(sess);
                 setSessionModalOpen(true);
               }}
-              onDeleteSession={handleDeleteSession}
+              onDeleteSession={requestDeleteSession}
               onOpenNewSessionModal={(folderId = null) => {
                 setEditingSession(null);
                 setDefaultSessionFolderId(folderId);
@@ -1499,7 +2441,38 @@ export default function App() {
               aiAgents={aiAgents}
               localMcp={localMcp}
               onOpenAiAgentTab={handleOpenAiAgentTab}
+              onInstallAiAgent={handleInstallAiAgent}
+              onRefreshAiAgents={handleRefreshAiAgents}
               onToggleMcpEnabled={() => {
+                if (isTauriRuntime()) {
+                  const action = localMcp.enabled
+                    ? tauriBridge.mcpStopServer()
+                    : tauriBridge.mcpStartServer();
+                  action
+                    .then((status) => {
+                      setLocalMcp((prev) => ({
+                        ...prev,
+                        enabled: status.enabled,
+                        port: status.port ?? prev.port,
+                        transport:
+                          status.transport === 'named-pipe'
+                            ? 'named-pipe'
+                            : 'loopback-http',
+                        authTokenPreview: status.authTokenPreview || prev.authTokenPreview,
+                        permissions: status.permissions,
+                      }));
+                      notify(
+                        status.enabled
+                          ? `Server MCP locale avviato (${status.endpoint}).`
+                          : 'Server MCP locale arrestato.'
+                      );
+                    })
+                    .catch((err: unknown) => {
+                      const msg = err instanceof Error ? err.message : String(err);
+                      notify(`Errore server MCP locale: ${msg}`);
+                    });
+                  return;
+                }
                 setLocalMcp((prev) => {
                   const next = !prev.enabled;
                   notify(
@@ -1511,12 +2484,24 @@ export default function App() {
                 });
               }}
               onToggleMcpPermission={(key: keyof McpPermissions) => {
+                const nextPerms: McpPermissions = {
+                  ...localMcp.permissions,
+                  [key]: !localMcp.permissions[key],
+                };
+                if (isTauriRuntime()) {
+                  tauriBridge
+                    .mcpUpdatePermissions(nextPerms)
+                    .then((status) => {
+                      setLocalMcp((prev) => ({
+                        ...prev,
+                        permissions: status.permissions,
+                      }));
+                    })
+                    .catch(() => {});
+                }
                 setLocalMcp((prev) => ({
                   ...prev,
-                  permissions: {
-                    ...prev.permissions,
-                    [key]: !prev.permissions[key],
-                  },
+                  permissions: nextPerms,
                 }));
               }}
               onCopyMcpConfig={handleCopyMcpConfig}
@@ -1776,190 +2761,324 @@ export default function App() {
               </form>
             )}
 
-            {/* SPLIT TERMINAL PANES OR NATIVE AI AGENT ACP TAB */}
-            <div className="flex-1 min-h-0 p-2.5 overflow-hidden">
-              {activeTab?.kind === 'ai-agent' && activeTab.agentState ? (
-                <AiAgentTabView
-                  tabId={activeTab.tabId}
-                  agentState={activeTab.agentState}
-                  providers={aiAgents}
-                  mcpState={localMcp}
-                  citrixRdshMode={envProfile.citrixRdshMode}
-                  openTerminalTabs={openTerminalTabs}
-                  sessions={sessions}
-                  onChangeAgent={(nextAgentId) => {
-                    const provider =
-                      aiAgents.find((a) => a.id === nextAgentId) || aiAgents[0];
-                    setTabs((prev) =>
-                      prev.map((t) =>
-                        t.tabId === activeTab.tabId && t.agentState
-                          ? {
-                              ...t,
-                              title: provider.name,
-                              agentState: {
-                                ...t.agentState,
-                                agentId: provider.id,
-                                messages: createInitialAgentMessages(
-                                  provider,
-                                  t.agentState.hostCwd,
-                                  localMcp.enabled
-                                ),
-                              },
-                            }
-                          : t
-                      )
-                    );
-                    notify(`Agente ACP cambiato in ${provider.name}.`);
-                  }}
-                  onChangeHostCwd={(nextCwd) =>
-                    setTabs((prev) =>
-                      prev.map((t) =>
-                        t.tabId === activeTab.tabId && t.agentState
-                          ? { ...t, agentState: { ...t.agentState, hostCwd: nextCwd } }
-                          : t
-                      )
-                    )
-                  }
-                  onChangeMode={(nextMode) =>
-                    setTabs((prev) =>
-                      prev.map((t) =>
-                        t.tabId === activeTab.tabId && t.agentState
-                          ? { ...t, agentState: { ...t.agentState, mode: nextMode } }
-                          : t
-                      )
-                    )
-                  }
-                  onRestartSession={() => {
-                    const provider =
-                      aiAgents.find((a) => a.id === activeTab.agentState?.agentId) ||
-                      aiAgents[0];
-                    setTabs((prev) =>
-                      prev.map((t) =>
-                        t.tabId === activeTab.tabId && t.agentState
-                          ? {
-                              ...t,
-                              agentState: {
-                                ...t.agentState,
-                                messages: createInitialAgentMessages(
-                                  provider,
-                                  t.agentState.hostCwd,
-                                  localMcp.enabled
-                                ),
-                              },
-                            }
-                          : t
-                      )
-                    );
-                    notify(`Sessione ACP '${provider.name}' riavviata.`);
-                  }}
-                  onSendPrompt={(promptText, targetTerminalTabId) =>
-                    handleSendAgentPrompt(activeTab.tabId, promptText, targetTerminalTabId)
-                  }
-                  onRespondPermission={(messageId, permission, decision) =>
-                    handleRespondAgentPermission(
-                      activeTab.tabId,
-                      messageId,
-                      permission,
-                      decision
-                    )
-                  }
-                />
-              ) : activeTab && (
-                <ResizableSplitPanes
-                  tabId={activeTab.tabId}
-                  layout={activeTab.layout}
-                  items={activeTab.panes.map((pane) => {
-                    const paneSession =
-                      sessions.find((s) => s.id === pane.sessionId) || sessions[0];
-                    const resolved = resolveSessionSettings(paneSession, folders);
-                    const themeSpec = TERMINAL_THEMES[resolved.colorScheme];
-                    const autoTunnel = resolved.autoTunnelId
-                      ? tunnels.find((t) => t.id === resolved.autoTunnelId) || null
-                      : null;
-                    return {
-                      id: pane.paneId,
-                      node: (
-                        <TerminalPaneView
-                          pane={pane}
-                          session={paneSession}
-                          themeSpec={themeSpec}
-                          themeSourceLabel={formatSourceLabel(resolved.colorSchemeSource)}
-                          autoTunnel={autoTunnel}
-                          autoTunnelSourceLabel={
-                            autoTunnel
-                              ? formatSourceLabel(resolved.autoTunnelSource)
-                              : undefined
-                          }
-                          hostFs={hostFsMap[paneSession.id]}
-                          isActive={activeTab.activePaneId === pane.paneId}
-                          multiExecEnabled={multiExecEnabled}
+            {/* SPLIT TERMINAL PANES OR NATIVE AI AGENT ACP TAB (ALL TABS KEPT MOUNTED) */}
+            <div className="flex-1 min-h-0 p-2.5 overflow-hidden relative">
+              {tabs.length === 0 ? (
+                <div className="h-full w-full flex flex-col items-center justify-center text-center gap-4 border border-dashed border-[#262E3D] rounded-md bg-[#0A0D12]/60 p-6">
+                  <Terminal className="w-8 h-8 text-[#4CC2FF]/70" />
+                  <div className="space-y-1">
+                    <h2 className="text-sm font-semibold text-[#E6EDF3]">
+                      Nessuna scheda aperta
+                    </h2>
+                    <p className="text-xs text-[#8B98AD] max-w-sm">
+                      Apri una sessione dalla sidebar, clicca sul pulsante <span className="font-mono text-[#E6EDF3]">+</span> oppure avvia una nuova connessione.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingSession(null);
+                        setDefaultSessionFolderId(null);
+                        setSessionModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] text-xs font-semibold rounded cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Nuova Sessione
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenAiAgentTab()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1C222E] hover:bg-[#252E40] border border-[#2C3547] text-[#E6EDF3] text-xs font-medium rounded cursor-pointer"
+                    >
+                      <Bot className="w-3.5 h-3.5 text-[#A78BFA]" />
+                      Agente AI (ACP)
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                tabs.map((tab) => {
+                  const isTabVisible = tab.tabId === activeTab?.tabId;
+                  return (
+                    <div
+                      key={tab.tabId}
+                      className={isTabVisible ? 'h-full w-full' : 'hidden'}
+                    >
+                      {tab.kind === 'ai-agent' && tab.agentState ? (
+                        <AiAgentTabView
+                          tabId={tab.tabId}
+                          agentState={tab.agentState}
+                          providers={aiAgents}
+                          mcpState={localMcp}
                           citrixRdshMode={envProfile.citrixRdshMode}
-                          onFocus={() =>
+                          openTerminalTabs={openTerminalTabs}
+                          sessions={sessions}
+                          onChangeHostCwd={(nextCwd) =>
                             setTabs((prev) =>
                               prev.map((t) =>
-                                t.tabId === activeTab.tabId
-                                  ? { ...t, activePaneId: pane.paneId }
+                                t.tabId === tab.tabId && t.agentState
+                                  ? { ...t, agentState: { ...t.agentState, hostCwd: nextCwd } }
                                   : t
                               )
                             )
                           }
-                          onRunCommand={(cmd) =>
-                            runCommandInPane(activeTab.tabId, pane.paneId, cmd)
-                          }
-                          onExitTui={() =>
+                          onChangeMode={(nextMode) =>
                             setTabs((prev) =>
                               prev.map((t) =>
-                                t.tabId === activeTab.tabId
+                                t.tabId === tab.tabId && t.agentState
+                                  ? { ...t, agentState: { ...t.agentState, mode: nextMode } }
+                                  : t
+                              )
+                            )
+                          }
+                          onToggleAutoApprove={() => {
+                            const nextVal = !Boolean(tab.agentState?.autoApprove);
+                            tabAutoApproveRef.current[tab.tabId] = nextVal;
+                            setTabs((prev) =>
+                              prev.map((t) =>
+                                t.tabId === tab.tabId && t.agentState
                                   ? {
                                       ...t,
-                                      panes: t.panes.map((p) =>
-                                        p.paneId === pane.paneId
-                                          ? {
-                                              ...p,
-                                              activeTuiMode: null,
-                                              outputLines: [
-                                                ...p.outputLines,
-                                                {
-                                                  id: makeId('exit'),
-                                                  text: '[connsole-pty] Ritorno al buffer principale (CSI ?1049l). Sync SFTP OSC 7 riattivato.',
-                                                  tone: 'muted',
-                                                },
-                                              ],
-                                            }
-                                          : p
-                                      ),
+                                      agentState: { ...t.agentState, autoApprove: nextVal },
                                     }
                                   : t
                               )
-                            )
-                          }
-                          onToggleMultiExecTarget={() =>
+                            );
+                            notify(
+                              nextVal
+                                ? 'Modalità Auto-Approva attivata per questo tab agente.'
+                                : 'Modalità conferma manuale ripristinata.'
+                            );
+                          }}
+                          onSelectModel={(modelId) => {
+                            const acpId = acpSessionMapRef.current[tab.tabId];
+                            if (isTauriRuntime() && acpId) {
+                              tauriBridge
+                                .acpSetModel(acpId, modelId)
+                                .then(() => {
+                                  setTabs((prev) =>
+                                    prev.map((t) =>
+                                      t.tabId === tab.tabId && t.agentState
+                                        ? {
+                                            ...t,
+                                            agentState: {
+                                              ...t.agentState,
+                                              currentModelId: modelId,
+                                            },
+                                          }
+                                        : t
+                                    )
+                                  );
+                                  notify(`Modello agente cambiato in '${modelId}'.`);
+                                })
+                                .catch((err: unknown) => {
+                                  const msg = err instanceof Error ? err.message : String(err);
+                                  notify(`Errore cambio modello ACP: ${msg}`);
+                                });
+                            } else {
+                              setTabs((prev) =>
+                                prev.map((t) =>
+                                  t.tabId === tab.tabId && t.agentState
+                                    ? {
+                                        ...t,
+                                        agentState: {
+                                          ...t.agentState,
+                                          currentModelId: modelId,
+                                        },
+                                      }
+                                    : t
+                                )
+                              );
+                            }
+                          }}
+                          onRestartSession={() => {
+                            const provider =
+                              aiAgents.find((a) => a.id === tab.agentState?.agentId) ||
+                              aiAgents[0];
                             setTabs((prev) =>
                               prev.map((t) =>
-                                t.tabId === activeTab.tabId
+                                t.tabId === tab.tabId && t.agentState
                                   ? {
                                       ...t,
-                                      panes: t.panes.map((p) =>
-                                        p.paneId === pane.paneId
-                                          ? { ...p, multiExecSelected: !p.multiExecSelected }
-                                          : p
-                                      ),
+                                      agentState: {
+                                        ...t.agentState,
+                                        messages: createInitialAgentMessages(
+                                          provider,
+                                          t.agentState.hostCwd,
+                                          localMcp.enabled
+                                        ),
+                                      },
                                     }
                                   : t
                               )
+                            );
+                            if (isTauriRuntime() && tab.agentState) {
+                              startNativeAcpSession(tab.tabId, provider.id, tab.agentState.hostCwd);
+                            }
+                            notify(`Sessione ACP '${provider.name}' riavviata.`);
+                          }}
+                          onSendPrompt={(promptText, targetTerminalTabId) =>
+                            handleSendAgentPrompt(tab.tabId, promptText, targetTerminalTabId)
+                          }
+                          onRespondPermission={(messageId, permission, decision) =>
+                            handleRespondAgentPermission(
+                              tab.tabId,
+                              messageId,
+                              permission,
+                              decision
                             )
                           }
-                          onNotify={notify}
                         />
-                      ),
-                    };
-                  })}
-                />
+                      ) : (
+                        <ResizableSplitPanes
+                          tabId={tab.tabId}
+                          layout={tab.layout}
+                          items={tab.panes.map((pane) => {
+                            const paneSession =
+                              pane.sessionId === CMD_INSTALLER_SESSION.id
+                                ? CMD_INSTALLER_SESSION
+                                : sessions.find((s) => s.id === pane.sessionId) || sessions[0];
+                            const resolved = resolveSessionSettings(paneSession, folders);
+                            const themeSpec = TERMINAL_THEMES[resolved.colorScheme];
+                            const autoTunnel = resolved.autoTunnelId
+                              ? tunnels.find((t) => t.id === resolved.autoTunnelId) || null
+                              : null;
+                            return {
+                              id: pane.paneId,
+                              node: (
+                                <TerminalPaneView
+                                  pane={pane}
+                                  session={paneSession}
+                                  themeSpec={themeSpec}
+                                  themeSourceLabel={formatSourceLabel(resolved.colorSchemeSource)}
+                                  autoTunnel={autoTunnel}
+                                  autoTunnelSourceLabel={
+                                    autoTunnel
+                                      ? formatSourceLabel(resolved.autoTunnelSource)
+                                      : undefined
+                                  }
+                                  hostFs={hostFsMap[paneSession.id]}
+                                  isActive={isTabVisible && tab.activePaneId === pane.paneId}
+                                  multiExecEnabled={multiExecEnabled}
+                                  citrixRdshMode={envProfile.citrixRdshMode}
+                                  allowOsc52Clipboard={allowOsc52Policy}
+                                  onFocus={() =>
+                                    setTabs((prev) =>
+                                      prev.map((t) =>
+                                        t.tabId === tab.tabId
+                                          ? { ...t, activePaneId: pane.paneId }
+                                          : t
+                                      )
+                                    )
+                                  }
+                                  onRunCommand={(cmd) =>
+                                    runCommandInPane(tab.tabId, pane.paneId, cmd)
+                                  }
+                                  onPtyReady={(ptyId) =>
+                                    handlePanePtyReady(pane.paneId, paneSession, ptyId)
+                                  }
+                                  onCwdChange={(rawCwd) => {
+                                    const applyCwd = (resolvedCwd: string) => {
+                                      setTabs((prev) =>
+                                        prev.map((t) =>
+                                          t.tabId === tab.tabId
+                                            ? {
+                                                ...t,
+                                                panes: t.panes.map((p) =>
+                                                  p.paneId === pane.paneId
+                                                    ? { ...p, cwd: resolvedCwd }
+                                                    : p
+                                                ),
+                                              }
+                                            : t
+                                        )
+                                      );
+                                      if (
+                                        paneSession.protocol === 'ssh' &&
+                                        envProfile.followTerminalFolder &&
+                                        isTabVisible &&
+                                        tab.activePaneId === pane.paneId
+                                      ) {
+                                        setSftpPath(resolvedCwd);
+                                      }
+                                    };
+
+                                    const ptyId = panePtyMap[pane.paneId];
+                                    if (
+                                      isTauriRuntime() &&
+                                      paneSession.protocol === 'ssh' &&
+                                      ptyId &&
+                                      rawCwd.startsWith('~')
+                                    ) {
+                                      tauriBridge
+                                        .sftpCanonicalize(ptyId, '.')
+                                        .then((home) => {
+                                          const suffix = rawCwd.slice(1);
+                                          applyCwd(suffix ? `${home}${suffix}` : home);
+                                        })
+                                        .catch(() => applyCwd(rawCwd));
+                                    } else {
+                                      applyCwd(rawCwd);
+                                    }
+                                  }}
+                                  onExitTui={() =>
+                                    setTabs((prev) =>
+                                      prev.map((t) =>
+                                        t.tabId === tab.tabId
+                                          ? {
+                                              ...t,
+                                              panes: t.panes.map((p) =>
+                                                p.paneId === pane.paneId
+                                                  ? {
+                                                      ...p,
+                                                      activeTuiMode: null,
+                                                      outputLines: [
+                                                        ...p.outputLines,
+                                                        {
+                                                          id: makeId('exit'),
+                                                          text: '[connsole-pty] Ritorno al buffer principale (CSI ?1049l). Sync SFTP OSC 7 riattivato.',
+                                                          tone: 'muted',
+                                                        },
+                                                      ],
+                                                    }
+                                                  : p
+                                              ),
+                                            }
+                                          : t
+                                      )
+                                    )
+                                  }
+                                  onToggleMultiExecTarget={() =>
+                                    setTabs((prev) =>
+                                      prev.map((t) =>
+                                        t.tabId === tab.tabId
+                                          ? {
+                                              ...t,
+                                              panes: t.panes.map((p) =>
+                                                p.paneId === pane.paneId
+                                                  ? { ...p, multiExecSelected: !p.multiExecSelected }
+                                                  : p
+                                              ),
+                                            }
+                                          : t
+                                      )
+                                    )
+                                  }
+                                  onNotify={notify}
+                                />
+                              ),
+                            };
+                          })}
+                        />
+                      )}
+                    </div>
+                  );
+                })
               )}
             </div>
           </div>
         </div>
-      )}
 
       {/* MODALS */}
       <SessionModal
@@ -2025,7 +3144,7 @@ export default function App() {
           menuTab.panes.find((p) => p.paneId === menuTab.activePaneId) || menuTab.panes[0];
         const menuSession =
           sessions.find((s) => s.id === menuPane?.sessionId) || sessions[0];
-        const canCloseThis = tabs.length > 1;
+        const canCloseThis = true;
         const canCloseOthers = tabs.length > 1;
         const canCloseRight = menuTabIndex < tabs.length - 1;
         const canSplit = !isAiMenuTab && menuTab.panes.length < 4;
@@ -2378,7 +3497,11 @@ export default function App() {
                       type="button"
                       role="menuitem"
                       onClick={() => {
-                        handleOpenAiAgentTab(agent.id);
+                        if (agent.detectedOnHost) {
+                          handleOpenAiAgentTab(agent.id);
+                        } else {
+                          handleInstallAiAgent(agent);
+                        }
                         setNewTabMenu(null);
                       }}
                       className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[#24233B] cursor-pointer"
@@ -2397,10 +3520,10 @@ export default function App() {
                       </div>
                       <span
                         className={`font-mono text-[10px] shrink-0 ${
-                          agent.detectedOnHost ? 'text-[#4ADE80]' : 'text-[#7D8FA8]'
+                          agent.detectedOnHost ? 'text-[#4ADE80]' : 'text-[#7DD3FC]'
                         }`}
                       >
-                        {agent.detectedOnHost ? 'Host' : 'Setup'}
+                        {agent.detectedOnHost ? 'Host' : 'Installa'}
                       </span>
                     </button>
                   ))}
@@ -2410,6 +3533,142 @@ export default function App() {
           </>
         );
       })()}
+
+      {/* MCP COMMAND PROPOSAL CONFIRMATION MODAL (NEVER AUTO-EXECUTES) */}
+      {mcpProposal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+          onClick={() => setMcpProposal(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-[#161C28] border border-[#F59E0B]/50 rounded-md shadow-2xl overflow-hidden text-xs text-[#E6EDF3]"
+          >
+            <div className="flex items-center justify-between px-4 py-3 bg-[#1C1B14] border-b border-[#3A3220]">
+              <h3 className="text-sm font-semibold text-[#FDE68A]">
+                Proposta comando MCP — Conferma richiesta
+              </h3>
+              <button
+                type="button"
+                onClick={() => setMcpProposal(null)}
+                className="p-1 text-[#A8B5C8] hover:text-white rounded cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="px-4 py-3.5 space-y-2.5 text-[#CBD5E1]">
+              <p>{mcpProposal.reason}</p>
+              <div className="px-3 py-2 bg-[#0A0D13] border border-[#2B3548] rounded font-mono text-[11.5px] text-[#4CC2FF]">
+                $ {mcpProposal.command}
+              </div>
+              <p className="text-[11px] text-[#8B98AD]">
+                Target PTY: <span className="font-mono">{mcpProposal.ptyId}</span>. Nessun comando viene eseguito senza tua approvazione esplicita.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2 px-4 py-3 bg-[#121722] border-t border-[#263044]">
+              <button
+                type="button"
+                onClick={() => {
+                  setMcpProposal(null);
+                  notify('Proposta comando MCP rifiutata.');
+                }}
+                className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#252E40] border border-[#2C3547] text-[#E6EDF3] rounded cursor-pointer"
+              >
+                Rifiuta
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const payload = new TextEncoder().encode(`${mcpProposal.command}\r`);
+                  tauriBridge
+                    .broadcastMultiExec([mcpProposal.ptyId], payload)
+                    .then(() => {
+                      notify(`Comando MCP approvato ed eseguito: ${mcpProposal.command}`);
+                    })
+                    .catch((err: unknown) => {
+                      const msg = err instanceof Error ? err.message : String(err);
+                      notify(`Errore esecuzione comando MCP: ${msg}`);
+                    });
+                  setMcpProposal(null);
+                }}
+                className="px-3 py-1.5 bg-[#4ADE80] hover:bg-[#6EE7B7] text-[#0A0F0C] font-semibold rounded cursor-pointer"
+              >
+                Approva ed esegui
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* DELETE CONFIRMATION MODAL */}
+      {pendingDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-delete-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
+          onClick={() => setPendingDelete(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setPendingDelete(null);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-[#161C28] border border-[#323E55] rounded-md shadow-2xl overflow-hidden text-xs text-[#E6EDF3]"
+          >
+            <div className="flex items-center justify-between px-4 py-3 bg-[#121722] border-b border-[#263044]">
+              <h3 id="confirm-delete-title" className="text-sm font-semibold text-white">
+                {pendingDelete.kind === 'folder' ? 'Elimina cartella' : 'Elimina sessione'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                aria-label="Chiudi"
+                className="p-1 text-[#8B98AD] hover:text-white rounded hover:bg-[#232B3A] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="px-4 py-3.5 space-y-2 text-[#CBD5E1] leading-relaxed">
+              <p>
+                Confermi l&apos;eliminazione {pendingDelete.kind === 'folder' ? 'della cartella' : 'della sessione'}{' '}
+                <span className="font-semibold text-white">&quot;{pendingDelete.name}&quot;</span>?
+              </p>
+              {pendingDelete.kind === 'folder' && (
+                <p className="text-[11px] text-[#8B98AD]">
+                  Le sessioni e sottocartelle contenute verranno spostate al livello superiore.
+                </p>
+              )}
+            </div>
+            <div className="flex items-center justify-end gap-2 px-4 py-3 bg-[#121722] border-t border-[#263044]">
+              <button
+                type="button"
+                onClick={() => setPendingDelete(null)}
+                className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#252E40] border border-[#2C3547] text-[#E6EDF3] rounded cursor-pointer"
+              >
+                Annulla
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => {
+                  if (pendingDelete.kind === 'folder') {
+                    handleDeleteFolder(pendingDelete.id);
+                  } else {
+                    handleDeleteSession(pendingDelete.id);
+                  }
+                  setPendingDelete(null);
+                }}
+                className="px-3 py-1.5 bg-[#DC2626] hover:bg-[#EF4444] text-white font-semibold rounded cursor-pointer"
+              >
+                Elimina
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* NON-INTRUSIVE TOAST */}
       {toastMessage && (

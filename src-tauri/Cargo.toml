@@ -7,7 +7,11 @@ edition = "2021"
 
 [lib]
 name = "connsole_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
+
+[features]
+# Necessaria per incorporare `../dist` nelle build release standalone (usata automaticamente da `tauri build`)
+custom-protocol = ["tauri/custom-protocol"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -26,13 +30,16 @@ portable-pty = "0.8"
 
 # Native SSHv2 & Multiplexed SFTP
 russh = "0.49"
+russh-keys = "0.49"
 russh-sftp = "2.0"
+async-trait = "0.1"
+dirs = "5"
 
 # Local Persistence (SQLite with Citrix UPM/FSLogix-safe journal mode)
 rusqlite = { version = "0.32", features = ["bundled"] }
 
 # Credentials: Windows Credential Manager (DPAPI) + Portable Encrypted Vault
-keyring = "3"
+keyring = { version = "3", features = ["windows-native"] }
 argon2 = "0.5"
 aes-gcm = "0.10"
 zeroize = { version = "1", features = ["derive"] }

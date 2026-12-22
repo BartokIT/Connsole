@@ -1,10 +1,10 @@
+import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
+
 /**
  * Connsole — Bridge IPC tipizzato verso il backend Rust/Tauri v2 (`src-tauri/src/lib.rs`).
  *
- * Funziona in sicurezza anche nella preview web senza dipendere da `@tauri-apps/api`
- * preinstallato. In Milestone 1 su Windows (dopo `npm install @tauri-apps/api`),
- * Antigravity può sostituire `invokeTauri` e `createJsonChannel` con
- * `import { invoke, Channel } from '@tauri-apps/api/core'` per lo streaming reale.
+ * Usa `invoke` e `Channel` ufficiali da `@tauri-apps/api/core` quando l'app gira
+ * nel runtime desktop Tauri v2, mantenendo il fallback sicuro per la preview web.
  */
 
 export interface RuntimeProfile {
@@ -13,8 +13,23 @@ export interface RuntimeProfile {
   sessionName: string;
   windowsSessionId: number;
   gpuDisabled: boolean;
+  useNativeTitlebar: boolean;
   webview2DataDir: string;
   ephemeralTunnelPortsRecommended: boolean;
+}
+
+export interface WorkspaceSnapshot {
+  folders: unknown[];
+  sessions: unknown[];
+  tunnels: unknown[];
+  macros: unknown[];
+}
+
+export interface VaultStatus {
+  portableVaultExists: boolean;
+  portableVaultUnlocked: boolean;
+  allowPortableVault: boolean;
+  vaultPath: string;
 }
 
 export interface EnterprisePolicy {
@@ -22,6 +37,7 @@ export interface EnterprisePolicy {
   allowSftp: boolean;
   allowPortableVault: boolean;
   enforceEphemeralTunnelPorts: boolean;
+  allowOsc52Clipboard: boolean;
   allowAiAgents: boolean;
   allowLocalMcpServer: boolean;
   allowedAgentIds: string[] | null;
@@ -53,6 +69,9 @@ export interface SshOpenPayload {
   cols: number;
   rows: number;
   autoTunnelId?: string | null;
+  password?: string;
+  passphrase?: string;
+  trueColor?: boolean;
 }
 
 export interface SshOpenResponse {
@@ -67,6 +86,13 @@ export interface SftpEntry {
   permissions: string;
   size: number;
   modified: string;
+}
+
+export interface SftpTransferProgress {
+  transferredBytes: number;
+  totalBytes: number;
+  percent: number;
+  done: boolean;
 }
 
 export interface TunnelSpec {
@@ -129,55 +155,43 @@ export interface McpServerStatus {
   permissions: BridgeMcpPermissions;
 }
 
-interface TauriInternals {
-  invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
-  transformCallback?: (callback: (payload: unknown) => void, once?: boolean) => number;
-}
-
-function getTauriInternals(): TauriInternals | null {
-  if (typeof window === 'undefined') return null;
-  const candidate = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals })
-    .__TAURI_INTERNALS__;
-  return candidate && typeof candidate.invoke === 'function' ? candidate : null;
-}
-
 /** Ritorna `true` quando Connsole gira dentro la finestra desktop nativa Tauri v2. */
 export function isTauriRuntime(): boolean {
-  return getTauriInternals() !== null;
+  if (typeof window === 'undefined') return false;
+  try {
+    return isTauri();
+  } catch {
+    return '__TAURI_INTERNALS__' in window;
+  }
 }
 
 async function invokeTauri<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  const internals = getTauriInternals();
-  if (!internals) {
+  if (!isTauriRuntime()) {
     throw new Error(`Comando Tauri "${cmd}" chiamato fuori dal runtime desktop.`);
   }
-  return internals.invoke<T>(cmd, args);
+  return invoke<T>(cmd, args);
 }
 
-function createBinaryChannel(onChunk: (bytes: Uint8Array) => void): string {
-  const internals = getTauriInternals();
-  if (!internals?.transformCallback) {
-    throw new Error('Runtime Tauri Channel non disponibile.');
-  }
-  const id = internals.transformCallback((payload: unknown) => {
-    if (Array.isArray(payload)) {
-      onChunk(new Uint8Array(payload));
-    } else if (payload instanceof Uint8Array) {
+function createBinaryChannel(
+  onChunk: (bytes: Uint8Array) => void,
+): Channel<number[] | Uint8Array> {
+  const channel = new Channel<number[] | Uint8Array>();
+  channel.onmessage = (payload) => {
+    if (payload instanceof Uint8Array) {
       onChunk(payload);
+    } else if (Array.isArray(payload)) {
+      onChunk(new Uint8Array(payload));
     }
-  }, false);
-  return `__CHANNEL__:${id}`;
+  };
+  return channel;
 }
 
-function createJsonChannel<T>(onEvent: (event: T) => void): string {
-  const internals = getTauriInternals();
-  if (!internals?.transformCallback) {
-    throw new Error('Runtime Tauri Channel non disponibile.');
-  }
-  const id = internals.transformCallback((payload: unknown) => {
-    onEvent(payload as T);
-  }, false);
-  return `__CHANNEL__:${id}`;
+function createJsonChannel<T>(onEvent: (event: T) => void): Channel<T> {
+  const channel = new Channel<T>();
+  channel.onmessage = (payload) => {
+    onEvent(payload);
+  };
+  return channel;
 }
 
 export const tauriBridge = {
@@ -193,6 +207,41 @@ export const tauriBridge = {
 
   getStoragePath(): Promise<string | null> {
     return invokeTauri<string | null>('get_storage_path');
+  },
+
+  storageLoadWorkspace(): Promise<WorkspaceSnapshot | null> {
+    return invokeTauri<WorkspaceSnapshot | null>('storage_load_workspace');
+  },
+
+  storageSaveWorkspace(snapshot: WorkspaceSnapshot): Promise<void> {
+    return invokeTauri<void>('storage_save_workspace', { snapshot });
+  },
+
+  vaultStatus(): Promise<VaultStatus> {
+    return invokeTauri<VaultStatus>('vault_status');
+  },
+
+  vaultUnlockPortable(masterPassword: string): Promise<VaultStatus> {
+    return invokeTauri<VaultStatus>('vault_unlock_portable', { masterPassword });
+  },
+
+  vaultLockPortable(): Promise<VaultStatus> {
+    return invokeTauri<VaultStatus>('vault_lock_portable');
+  },
+
+  vaultStoreSecret(
+    backend: 'credential-manager' | 'portable-vault',
+    key: string,
+    secret: string,
+  ): Promise<void> {
+    return invokeTauri<void>('vault_store_secret', { backend, key, secret });
+  },
+
+  vaultDeleteSecret(
+    backend: 'credential-manager' | 'portable-vault',
+    key: string,
+  ): Promise<void> {
+    return invokeTauri<void>('vault_delete_secret', { backend, key });
   },
 
   openLocalPty(
@@ -240,6 +289,10 @@ export const tauriBridge = {
     });
   },
 
+  sftpCanonicalize(ptyId: string, remotePath: string): Promise<string> {
+    return invokeTauri<string>('sftp_canonicalize', { ptyId, remotePath });
+  },
+
   sftpListDir(ptyId: string, remotePath: string): Promise<SftpEntry[]> {
     return invokeTauri<SftpEntry[]>('sftp_list_dir', { ptyId, remotePath });
   },
@@ -250,6 +303,44 @@ export const tauriBridge = {
 
   sftpWriteFile(ptyId: string, remotePath: string, content: string): Promise<void> {
     return invokeTauri<void>('sftp_write_file', { ptyId, remotePath, content });
+  },
+
+  sftpCreateDir(ptyId: string, remotePath: string): Promise<void> {
+    return invokeTauri<void>('sftp_create_dir', { ptyId, remotePath });
+  },
+
+  sftpRemove(ptyId: string, remotePath: string, isDir: boolean): Promise<void> {
+    return invokeTauri<void>('sftp_remove', { ptyId, remotePath, isDir });
+  },
+
+  sftpDownloadFile(
+    ptyId: string,
+    remotePath: string,
+    localPath: string,
+    onProgress: (progress: SftpTransferProgress) => void,
+  ): Promise<number> {
+    const onProgressChannel = createJsonChannel<SftpTransferProgress>(onProgress);
+    return invokeTauri<number>('sftp_download_file', {
+      ptyId,
+      remotePath,
+      localPath,
+      onProgress: onProgressChannel,
+    });
+  },
+
+  sftpUploadFile(
+    ptyId: string,
+    localPath: string,
+    remotePath: string,
+    onProgress: (progress: SftpTransferProgress) => void,
+  ): Promise<number> {
+    const onProgressChannel = createJsonChannel<SftpTransferProgress>(onProgress);
+    return invokeTauri<number>('sftp_upload_file', {
+      ptyId,
+      localPath,
+      remotePath,
+      onProgress: onProgressChannel,
+    });
   },
 
   startTunnel(spec: TunnelSpec): Promise<ActiveTunnelInfo> {
@@ -277,6 +368,10 @@ export const tauriBridge = {
     });
   },
 
+  acpSetModel(acpSessionId: string, modelId: string): Promise<void> {
+    return invokeTauri<void>('acp_set_model', { acpSessionId, modelId });
+  },
+
   acpSendPrompt(acpSessionId: string, text: string): Promise<void> {
     return invokeTauri<void>('acp_send_prompt', { acpSessionId, text });
   },
@@ -285,11 +380,13 @@ export const tauriBridge = {
     acpSessionId: string,
     rpcId: unknown,
     approved: boolean,
+    optionId?: string,
   ): Promise<void> {
     return invokeTauri<void>('acp_respond_permission', {
       acpSessionId,
       rpcId,
       approved,
+      optionId: optionId ?? null,
     });
   },
 

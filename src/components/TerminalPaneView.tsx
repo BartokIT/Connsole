@@ -14,7 +14,9 @@ import {
   TERMINAL_THEMES,
   TerminalThemeSpec,
 } from '../data/terminalThemes';
+import { isTauriRuntime } from '../lib/tauriBridge';
 import { findNodeByPath } from '../utils/shellEngine';
+import { XtermCanvas, XtermCanvasHandle } from './XtermCanvas';
 
 interface TerminalPaneViewProps {
   pane: TerminalPane;
@@ -27,8 +29,11 @@ interface TerminalPaneViewProps {
   isActive: boolean;
   multiExecEnabled: boolean;
   citrixRdshMode: boolean;
+  allowOsc52Clipboard?: boolean;
   onFocus: () => void;
   onRunCommand: (command: string) => void;
+  onCwdChange?: (newCwd: string) => void;
+  onPtyReady?: (ptyId: string | null) => void;
   onExitTui: () => void;
   onToggleMultiExecTarget: () => void;
   onNotify: (msg: string) => void;
@@ -436,8 +441,11 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
   isActive,
   multiExecEnabled,
   citrixRdshMode,
+  allowOsc52Clipboard = true,
   onFocus,
   onRunCommand,
+  onCwdChange,
+  onPtyReady,
   onExitTui,
   onToggleMultiExecTarget,
   onNotify,
@@ -446,8 +454,13 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
   const [historyIdx, setHistoryIdx] = useState<number>(-1);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [nativeBackendLabel, setNativeBackendLabel] = useState<string | null>(null);
+  const [inAlternateBuffer, setInAlternateBuffer] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const xtermRef = useRef<XtermCanvasHandle>(null);
+
+  const useNativeConpty = isTauriRuntime();
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -458,6 +471,9 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
   const promptPrefix = useMemo(() => {
     if (session.protocol === 'powershell') {
       return `PS ${pane.cwd}>`;
+    }
+    if (session.protocol === 'cmd') {
+      return `${pane.cwd || 'C:\\'}>`;
     }
     return `${session.username}@${session.name}:${pane.cwd}$`;
   }, [session.protocol, session.username, session.name, pane.cwd]);
@@ -567,7 +583,35 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
               </span>
             </>
           )}
-          {pane.activeTuiMode && (
+          {useNativeConpty && (
+            <>
+              <span className="text-[#566378]" aria-hidden="true">·</span>
+              <span
+                title={
+                  citrixRdshMode
+                    ? 'Renderer adattivo Citrix/RDSH (Canvas/DOM 30fps)'
+                    : 'Renderer hardware WebGL (60fps)'
+                }
+                className="text-[#4CC2FF] font-mono text-[11px] whitespace-nowrap"
+              >
+                {nativeBackendLabel ||
+                  (session.protocol === 'ssh' ? 'ssh:russh' : `conpty:${session.protocol}`)}{' '}
+                · {citrixRdshMode ? 'Canvas 30fps' : 'WebGL'}
+              </span>
+              {inAlternateBuffer && (
+                <>
+                  <span className="text-[#566378]" aria-hidden="true">·</span>
+                  <span
+                    title="Alternate Screen (CSI ?1049h) attivo: sincronizzazione SFTP OSC 7 in pausa automatica"
+                    className="text-[#4ADE80] text-[11px] font-medium whitespace-nowrap"
+                  >
+                    TUI · SFTP in pausa
+                  </span>
+                </>
+              )}
+            </>
+          )}
+          {!useNativeConpty && pane.activeTuiMode && (
             <>
               <span className="text-[#566378]" aria-hidden="true">·</span>
               <span className="text-[#4ADE80] text-[11px] font-medium whitespace-nowrap">
@@ -595,24 +639,78 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
       </div>
 
       {/* Inline Search Bar */}
-      {searchOpen && !pane.activeTuiMode && (
+      {searchOpen && (useNativeConpty || !pane.activeTuiMode) && (
         <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#12161F] border-b border-[#262E3D] shrink-0">
           <input
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filtra righe nel buffer..."
+            onChange={(e) => {
+              const next = e.target.value;
+              setSearchQuery(next);
+              if (useNativeConpty) {
+                if (next.trim()) {
+                  xtermRef.current?.findNext(next);
+                } else {
+                  xtermRef.current?.clearSearch();
+                }
+              }
+            }}
+            onKeyDown={(e) => {
+              if (!useNativeConpty) return;
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                if (e.shiftKey) {
+                  xtermRef.current?.findPrevious(searchQuery);
+                } else {
+                  xtermRef.current?.findNext(searchQuery);
+                }
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                setSearchOpen(false);
+                setSearchQuery('');
+                xtermRef.current?.clearSearch();
+                xtermRef.current?.focus();
+              }
+            }}
+            placeholder={
+              useNativeConpty
+                ? 'Cerca nel terminale xterm.js (Invio / Shift+Invio)...'
+                : 'Filtra righe nel buffer...'
+            }
             className="flex-1 bg-[#0A0D12] border border-[#262E3D] rounded px-2.5 py-1 text-xs text-[#E6EDF3] placeholder-[#6E7C91]"
             autoFocus
           />
-          <span className="text-[11px] font-mono text-[#8B98AD] tabular-nums whitespace-nowrap">
-            {visibleLines.length} righe
-          </span>
+          {useNativeConpty ? (
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => xtermRef.current?.findPrevious(searchQuery)}
+                className="px-2 py-0.5 text-[11px] text-[#C9D4E3] hover:text-white bg-[#1C222E] border border-[#2C3547] rounded cursor-pointer"
+              >
+                Prec
+              </button>
+              <button
+                type="button"
+                onClick={() => xtermRef.current?.findNext(searchQuery)}
+                className="px-2 py-0.5 text-[11px] text-[#C9D4E3] hover:text-white bg-[#1C222E] border border-[#2C3547] rounded cursor-pointer"
+              >
+                Succ
+              </button>
+            </div>
+          ) : (
+            <span className="text-[11px] font-mono text-[#8B98AD] tabular-nums whitespace-nowrap">
+              {visibleLines.length} righe
+            </span>
+          )}
           <button
             type="button"
             onClick={() => {
               setSearchOpen(false);
               setSearchQuery('');
+              if (useNativeConpty) {
+                xtermRef.current?.clearSearch();
+                xtermRef.current?.focus();
+              }
             }}
             className="text-xs text-[#8B98AD] hover:text-white cursor-pointer"
           >
@@ -621,8 +719,26 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
         </div>
       )}
 
-      {/* Main Viewport: Alternate Screen TUI OR Standard Interactive Shell */}
-      {pane.activeTuiMode === 'tmux' ? (
+      {/* Main Viewport: Native ConPTY xterm.js OR Alternate Screen TUI OR Standard Interactive Shell */}
+      {useNativeConpty ? (
+        <div className="flex-1 min-h-0 overflow-hidden">
+          <XtermCanvas
+            ref={xtermRef}
+            session={session}
+            themeSpec={themeSpec}
+            citrixRdshMode={citrixRdshMode}
+            allowOsc52Clipboard={allowOsc52Clipboard}
+            initialCommand={pane.initialCommand}
+            isActive={isActive}
+            onFocus={onFocus}
+            onNotify={onNotify}
+            onBackendChange={setNativeBackendLabel}
+            onPtyReady={onPtyReady}
+            onOsc7CwdChange={onCwdChange}
+            onAlternateBufferChange={setInAlternateBuffer}
+          />
+        </div>
+      ) : pane.activeTuiMode === 'tmux' ? (
         <div className="flex-1 min-h-0">
           <TmuxInteractiveScreen
             session={session}

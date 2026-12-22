@@ -12,8 +12,13 @@ pub struct RuntimeProfile {
     pub session_name: String,
     pub windows_session_id: u32,
     pub gpu_disabled: bool,
+    pub use_native_titlebar: bool,
     pub webview2_data_dir: String,
     pub ephemeral_tunnel_ports_recommended: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 /// Policy enterprise opzionale caricata da `C:\ProgramData\Connsole\policy.json` (sola lettura).
@@ -24,6 +29,8 @@ pub struct EnterprisePolicy {
     pub allow_sftp: bool,
     pub allow_portable_vault: bool,
     pub enforce_ephemeral_tunnel_ports: bool,
+    #[serde(default = "default_true")]
+    pub allow_osc52_clipboard: bool,
     pub allow_ai_agents: bool,
     pub allow_local_mcp_server: bool,
     pub allowed_agent_ids: Option<Vec<String>>,
@@ -38,6 +45,7 @@ impl Default for EnterprisePolicy {
             allow_sftp: true,
             allow_portable_vault: true,
             enforce_ephemeral_tunnel_ports: false,
+            allow_osc52_clipboard: true,
             allow_ai_agents: true,
             allow_local_mcp_server: true,
             allowed_agent_ids: None,
@@ -79,6 +87,7 @@ pub fn detect_runtime_profile() -> RuntimeProfile {
         session_name,
         windows_session_id,
         gpu_disabled,
+        use_native_titlebar: is_remote_session || is_citrix_ica,
         webview2_data_dir: webview2_data_dir.to_string_lossy().to_string(),
         ephemeral_tunnel_ports_recommended: is_remote_session,
     }
@@ -135,28 +144,53 @@ pub fn load_enterprise_policy() -> EnterprisePolicy {
     }
 }
 
+/// Guardia RAII per il Mutex Windows per-sessione (`Local\Connsole_<SessionId>`).
+/// Mantiene l'handle aperto per l'intera durata del processo e lo rilascia al termine.
+pub struct SessionMutexGuard {
+    pub is_primary: bool,
+    #[cfg(windows)]
+    handle: isize,
+}
+
+#[cfg(windows)]
+impl Drop for SessionMutexGuard {
+    fn drop(&mut self) {
+        if self.handle != 0 {
+            unsafe {
+                windows_sys::Win32::Foundation::CloseHandle(self.handle as _);
+            }
+        }
+    }
+}
+
 /// Acquisisce un Mutex locale per sessione Windows (`Local\Connsole_<SessionId>`).
 /// Evita collisioni tra utenti diversi sullo stesso server RDSH/Citrix (a differenza di `Global\`).
 #[cfg(windows)]
-pub fn acquire_per_session_mutex(session_id: u32) -> bool {
+pub fn acquire_per_session_mutex(session_id: u32) -> SessionMutexGuard {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
     use windows_sys::Win32::System::Threading::CreateMutexW;
 
-    let name = format!("Local\\Connsole_Session_{}", session_id);
+    let name = format!("Local\\Connsole_{}", session_id);
     let wide: Vec<u16> = OsStr::new(&name).encode_wide().chain(Some(0)).collect();
 
     unsafe {
         let handle = CreateMutexW(std::ptr::null(), 0, wide.as_ptr());
         if handle.is_null() {
-            return true;
+            return SessionMutexGuard {
+                is_primary: true,
+                handle: 0,
+            };
         }
-        GetLastError() != ERROR_ALREADY_EXISTS
+        SessionMutexGuard {
+            is_primary: GetLastError() != ERROR_ALREADY_EXISTS,
+            handle: handle as isize,
+        }
     }
 }
 
 #[cfg(not(windows))]
-pub fn acquire_per_session_mutex(_session_id: u32) -> bool {
-    true
+pub fn acquire_per_session_mutex(_session_id: u32) -> SessionMutexGuard {
+    SessionMutexGuard { is_primary: true }
 }
