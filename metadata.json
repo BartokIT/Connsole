@@ -1,0 +1,8 @@
+{
+  "name": "MicaTerm",
+  "description": "Prototipo interattivo e Blueprint Architetturale Windows (Rust + Tauri v2) per un client terminale all-in-one stile MobaXterm con supporto SSH, SFTP, Multi-Exec, tmux, Textual e Citrix RDSH.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

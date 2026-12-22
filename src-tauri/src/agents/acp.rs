@@ -1,0 +1,365 @@
+use anyhow::{anyhow, Context, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::env;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use tauri::ipc::Channel;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::process::{Child, ChildStdin, Command};
+use tokio::sync::Mutex;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostAgentInfo {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub native_acp: bool,
+    pub detected_on_host: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpStartRequest {
+    pub agent_id: String,
+    pub host_cwd: String,
+    pub mcp_url: Option<String>,
+    pub mcp_token: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpStartResponse {
+    pub acp_session_id: String,
+    pub agent_id: String,
+    pub command_line: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcpStreamEvent {
+    pub acp_session_id: String,
+    /// "rpc" | "stderr" | "exit"
+    pub kind: String,
+    pub payload: Value,
+}
+
+struct ManagedAcpProcess {
+    stdin: ChildStdin,
+    child: Child,
+    next_rpc_id: AtomicU64,
+    remote_session_id: Option<String>,
+}
+
+/// Gestore client ACP (Agent Client Protocol — JSON-RPC 2.0 su stdio) per agenti CLI locali sull'host.
+/// Supporta nativamente `agy acp`, `gemini --acp`, `opencode acp`, `goose acp` e gli adapter
+/// ufficiali `claude-acp` e `codex-acp` in totale isolamento dalle sessioni SSH/WSL.
+#[derive(Default, Clone)]
+pub struct AcpManager {
+    sessions: Arc<Mutex<HashMap<String, Arc<Mutex<ManagedAcpProcess>>>>>,
+}
+
+impl AcpManager {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Scansiona il `PATH` locale della macchina host per verificare quali agenti ACP sono installati.
+    pub fn discover_host_agents(&self) -> Vec<HostAgentInfo> {
+        let specs: [(&str, &str, &str, &[&str], bool); 6] = [
+            ("antigravity", "Antigravity CLI", "agy", &["acp"], true),
+            ("claude-code", "Claude Code", "claude-acp", &[], false),
+            ("codex", "Codex CLI", "codex-acp", &[], false),
+            ("gemini-cli", "Gemini CLI", "gemini", &["--acp"], true),
+            ("opencode", "OpenCode", "opencode", &["acp"], true),
+            ("goose", "Goose", "goose", &["acp"], true),
+        ];
+
+        specs
+            .into_iter()
+            .map(|(id, name, cmd, args, native_acp)| HostAgentInfo {
+                id: id.to_string(),
+                name: name.to_string(),
+                command: cmd.to_string(),
+                args: args.iter().map(|s| s.to_string()).collect(),
+                native_acp,
+                detected_on_host: is_binary_on_path(cmd),
+            })
+            .collect()
+    }
+
+    pub async fn start_session(
+        &self,
+        req: AcpStartRequest,
+        on_event: Channel<AcpStreamEvent>,
+    ) -> Result<AcpStartResponse> {
+        let agent = self
+            .discover_host_agents()
+            .into_iter()
+            .find(|a| a.id == req.agent_id)
+            .ok_or_else(|| anyhow!("Agente ACP sconosciuto: {}", req.agent_id))?;
+
+        let mut cmd = Command::new(&agent.command);
+        cmd.args(&agent.args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+
+        if !req.host_cwd.trim().is_empty() {
+            cmd.current_dir(&req.host_cwd);
+        }
+
+        // Espone il server MCP locale di Connsole al processo figlio se abilitato dall'utente
+        if let Some(ref url) = req.mcp_url {
+            cmd.env("CONNSOLE_MCP_URL", url);
+        }
+        if let Some(ref token) = req.mcp_token {
+            cmd.env("CONNSOLE_MCP_TOKEN", token);
+        }
+
+        let mut child = cmd.spawn().with_context(|| {
+            format!(
+                "Impossibile avviare '{} {}' sull'host locale. Verifica che il CLI sia nel PATH.",
+                agent.command,
+                agent.args.join(" ")
+            )
+        })?;
+
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| anyhow!("Impossibile agganciare stdin del processo ACP"))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| anyhow!("Impossibile agganciare stdout del processo ACP"))?;
+        let stderr = child.stderr.take();
+
+        let acp_session_id = Uuid::new_v4().to_string();
+        let entry = Arc::new(Mutex::new(ManagedAcpProcess {
+            stdin,
+            child,
+            next_rpc_id: AtomicU64::new(1),
+            remote_session_id: None,
+        }));
+
+        self.sessions
+            .lock()
+            .await
+            .insert(acp_session_id.clone(), Arc::clone(&entry));
+
+        // Task stdout JSON-RPC 2.0 -> Frontend via Tauri v2 Channel
+        let stdout_session_id = acp_session_id.clone();
+        let stdout_channel = on_event.clone();
+        let stdout_entry = Arc::clone(&entry);
+        let cleanup_map = Arc::clone(&self.sessions);
+        tokio::spawn(async move {
+            let mut lines = BufReader::new(stdout).lines();
+            while let Ok(Some(line)) = lines.next_line().await {
+                if line.trim().is_empty() {
+                    continue;
+                }
+                let parsed = serde_json::from_str::<Value>(&line)
+                    .unwrap_or_else(|_| json!({ "raw": line }));
+
+                // Memorizza automaticamente sessionId restituito da `session/new`
+                if let Some(sid) = parsed
+                    .get("result")
+                    .and_then(|r| r.get("sessionId"))
+                    .and_then(|v| v.as_str())
+                {
+                    let mut guard = stdout_entry.lock().await;
+                    guard.remote_session_id = Some(sid.to_string());
+                }
+
+                let _ = stdout_channel.send(AcpStreamEvent {
+                    acp_session_id: stdout_session_id.clone(),
+                    kind: "rpc".to_string(),
+                    payload: parsed,
+                });
+            }
+
+            let _ = stdout_channel.send(AcpStreamEvent {
+                acp_session_id: stdout_session_id.clone(),
+                kind: "exit".to_string(),
+                payload: json!({ "reason": "stdout_closed" }),
+            });
+            cleanup_map.lock().await.remove(&stdout_session_id);
+        });
+
+        // Task stderr diagnostico opzionale
+        if let Some(stderr_pipe) = stderr {
+            let stderr_session_id = acp_session_id.clone();
+            tokio::spawn(async move {
+                let mut lines = BufReader::new(stderr_pipe).lines();
+                while let Ok(Some(line)) = lines.next_line().await {
+                    let _ = on_event.send(AcpStreamEvent {
+                        acp_session_id: stderr_session_id.clone(),
+                        kind: "stderr".to_string(),
+                        payload: json!({ "line": line }),
+                    });
+                }
+            });
+        }
+
+        // Handshake iniziale ACP: `initialize` + `session/new`
+        self.write_rpc(
+            &acp_session_id,
+            "initialize",
+            json!({
+                "protocolVersion": 1,
+                "clientCapabilities": {
+                    "fs": { "readTextFile": true, "writeTextFile": true },
+                    "terminal": false
+                },
+                "clientInfo": { "name": "Connsole", "version": "0.1.0" }
+            }),
+        )
+        .await?;
+
+        self.write_rpc(
+            &acp_session_id,
+            "session/new",
+            json!({
+                "cwd": req.host_cwd,
+                "mcpServers": req.mcp_url.as_ref().map(|url| vec![json!({
+                    "name": "connsole",
+                    "type": "http",
+                    "url": url,
+                    "headers": req.mcp_token.as_ref().map(|t| vec![json!({
+                        "name": "Authorization",
+                        "value": format!("Bearer {}", t)
+                    })]).unwrap_or_default()
+                })]).unwrap_or_default()
+            }),
+        )
+        .await?;
+
+        Ok(AcpStartResponse {
+            acp_session_id,
+            agent_id: agent.id,
+            command_line: if agent.args.is_empty() {
+                agent.command
+            } else {
+                format!("{} {}", agent.command, agent.args.join(" "))
+            },
+        })
+    }
+
+    pub async fn send_prompt(&self, acp_session_id: &str, text: &str) -> Result<()> {
+        let session = self.get_session(acp_session_id).await?;
+        let remote_sid = {
+            let guard = session.lock().await;
+            guard.remote_session_id.clone()
+        };
+
+        self.write_rpc(
+            acp_session_id,
+            "session/prompt",
+            json!({
+                "sessionId": remote_sid,
+                "prompt": [{ "type": "text", "text": text }]
+            }),
+        )
+        .await
+    }
+
+    pub async fn respond_permission(
+        &self,
+        acp_session_id: &str,
+        rpc_id: Value,
+        approved: bool,
+    ) -> Result<()> {
+        let session = self.get_session(acp_session_id).await?;
+        let outcome = if approved {
+            json!({ "outcome": "selected", "optionId": "allow_once" })
+        } else {
+            json!({ "outcome": "cancelled" })
+        };
+        let frame = json!({
+            "jsonrpc": "2.0",
+            "id": rpc_id,
+            "result": { "outcome": outcome }
+        });
+
+        let mut guard = session.lock().await;
+        let mut line = serde_json::to_string(&frame)?;
+        line.push('\n');
+        guard.stdin.write_all(line.as_bytes()).await?;
+        guard.stdin.flush().await?;
+        Ok(())
+    }
+
+    pub async fn close_session(&self, acp_session_id: &str) -> Result<()> {
+        let removed = self.sessions.lock().await.remove(acp_session_id);
+        if let Some(session) = removed {
+            let mut guard = session.lock().await;
+            let _ = guard.child.kill().await;
+        }
+        Ok(())
+    }
+
+    async fn get_session(&self, acp_session_id: &str) -> Result<Arc<Mutex<ManagedAcpProcess>>> {
+        self.sessions
+            .lock()
+            .await
+            .get(acp_session_id)
+            .cloned()
+            .ok_or_else(|| anyhow!("Sessione ACP non trovata: {}", acp_session_id))
+    }
+
+    async fn write_rpc(&self, acp_session_id: &str, method: &str, params: Value) -> Result<()> {
+        let session = self.get_session(acp_session_id).await?;
+        let mut guard = session.lock().await;
+        let id = guard.next_rpc_id.fetch_add(1, Ordering::SeqCst);
+        let frame = json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": method,
+            "params": params
+        });
+        let mut line = serde_json::to_string(&frame)?;
+        line.push('\n');
+        guard.stdin.write_all(line.as_bytes()).await?;
+        guard.stdin.flush().await?;
+        Ok(())
+    }
+}
+
+fn is_binary_on_path(bin: &str) -> bool {
+    let Some(path_var) = env::var_os("PATH") else {
+        return false;
+    };
+
+    #[cfg(windows)]
+    let exts: Vec<String> = env::var("PATHEXT")
+        .unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".to_string())
+        .split(';')
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    for dir in env::split_paths(&path_var) {
+        let direct: PathBuf = dir.join(bin);
+        if direct.is_file() {
+            return true;
+        }
+        #[cfg(windows)]
+        {
+            for ext in &exts {
+                let candidate = dir.join(format!("{}{}", bin, ext));
+                if candidate.is_file() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}

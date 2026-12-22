@@ -1,0 +1,215 @@
+use anyhow::{anyhow, Context, Result};
+use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::sync::{Arc, Mutex};
+use tauri::ipc::Channel;
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalPtyRequest {
+    /// "powershell" | "wsl" | "cmd"
+    pub shell: String,
+    pub cwd: Option<String>,
+    pub cols: u16,
+    pub rows: u16,
+    /// Distribuzione WSL opzionale (es. "Ubuntu")
+    pub wsl_distro: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PtyOpenResponse {
+    pub pty_id: String,
+    pub backend: String,
+}
+
+struct ManagedPty {
+    master: Box<dyn MasterPty + Send>,
+    writer: Box<dyn Write + Send>,
+    child: Box<dyn Child + Send + Sync>,
+}
+
+/// Gestore thread-safe delle sessioni ConPTY locali (PowerShell 7, WSL2, CMD).
+#[derive(Default, Clone)]
+pub struct PtyManager {
+    sessions: Arc<Mutex<HashMap<String, Arc<Mutex<ManagedPty>>>>>,
+}
+
+impl PtyManager {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn open_local(
+        &self,
+        req: LocalPtyRequest,
+        on_data: Channel<Vec<u8>>,
+    ) -> Result<PtyOpenResponse> {
+        let pty_system = native_pty_system();
+        let size = PtySize {
+            rows: req.rows.max(4),
+            cols: req.cols.max(20),
+            pixel_width: 0,
+            pixel_height: 0,
+        };
+
+        let pair = pty_system
+            .openpty(size)
+            .context("Impossibile aprire un'istanza ConPTY locale")?;
+
+        let mut cmd = build_shell_command(&req);
+        if let Some(ref cwd) = req.cwd {
+            if !cwd.trim().is_empty() && !cwd.starts_with('/') {
+                cmd.cwd(cwd);
+            }
+        }
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("COLORTERM", "truecolor");
+
+        let child = pair
+            .slave
+            .spawn_command(cmd)
+            .context("Impossibile avviare la shell nel ConPTY")?;
+
+        let mut reader = pair
+            .master
+            .try_clone_reader()
+            .context("Impossibile clonare lo stream di lettura ConPTY")?;
+        let writer = pair
+            .master
+            .take_writer()
+            .context("Impossibile ottenere lo stream di scrittura ConPTY")?;
+
+        let pty_id = Uuid::new_v4().to_string();
+        let entry = Arc::new(Mutex::new(ManagedPty {
+            master: pair.master,
+            writer,
+            child,
+        }));
+
+        self.sessions
+            .lock()
+            .map_err(|_| anyhow!("Lock PtyManager corrotto"))?
+            .insert(pty_id.clone(), entry);
+
+        // Thread dedicato allo streaming raw VT100/ANSI verso xterm.js tramite Tauri v2 Channel
+        let cleanup_map = Arc::clone(&self.sessions);
+        let cleanup_id = pty_id.clone();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            loop {
+                match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if on_data.send(buf[..n].to_vec()).is_err() {
+                            break;
+                        }
+                    }
+                    Err(_) => break,
+                }
+            }
+            if let Ok(mut guard) = cleanup_map.lock() {
+                guard.remove(&cleanup_id);
+            }
+        });
+
+        Ok(PtyOpenResponse {
+            pty_id,
+            backend: format!("conpty:{}", req.shell),
+        })
+    }
+
+    pub fn write_input(&self, pty_id: &str, data: &[u8]) -> Result<()> {
+        let session = self
+            .sessions
+            .lock()
+            .map_err(|_| anyhow!("Lock PtyManager corrotto"))?
+            .get(pty_id)
+            .cloned()
+            .ok_or_else(|| anyhow!("Sessione PTY non trovata: {}", pty_id))?;
+
+        let mut guard = session
+            .lock()
+            .map_err(|_| anyhow!("Lock sessione PTY corrotto"))?;
+        guard.writer.write_all(data)?;
+        guard.writer.flush()?;
+        Ok(())
+    }
+
+    pub fn resize(&self, pty_id: &str, cols: u16, rows: u16) -> Result<()> {
+        let session = self
+            .sessions
+            .lock()
+            .map_err(|_| anyhow!("Lock PtyManager corrotto"))?
+            .get(pty_id)
+            .cloned()
+            .ok_or_else(|| anyhow!("Sessione PTY non trovata: {}", pty_id))?;
+
+        let guard = session
+            .lock()
+            .map_err(|_| anyhow!("Lock sessione PTY corrotto"))?;
+        guard.master.resize(PtySize {
+            rows: rows.max(4),
+            cols: cols.max(20),
+            pixel_width: 0,
+            pixel_height: 0,
+        })?;
+        Ok(())
+    }
+
+    pub fn close(&self, pty_id: &str) -> Result<()> {
+        let removed = self
+            .sessions
+            .lock()
+            .map_err(|_| anyhow!("Lock PtyManager corrotto"))?
+            .remove(pty_id);
+
+        if let Some(session) = removed {
+            if let Ok(mut guard) = session.lock() {
+                let _ = guard.child.kill();
+            }
+        }
+        Ok(())
+    }
+
+    pub fn broadcast_input(&self, pty_ids: &[String], data: &[u8]) -> usize {
+        let mut delivered = 0;
+        for id in pty_ids {
+            if self.write_input(id, data).is_ok() {
+                delivered += 1;
+            }
+        }
+        delivered
+    }
+}
+
+fn build_shell_command(req: &LocalPtyRequest) -> CommandBuilder {
+    match req.shell.to_lowercase().as_str() {
+        "wsl" => {
+            let mut cmd = CommandBuilder::new("wsl.exe");
+            if let Some(ref distro) = req.wsl_distro {
+                if !distro.trim().is_empty() {
+                    cmd.arg("-d");
+                    cmd.arg(distro);
+                }
+            }
+            if let Some(ref cwd) = req.cwd {
+                if cwd.starts_with('/') {
+                    cmd.arg("--cd");
+                    cmd.arg(cwd);
+                }
+            }
+            cmd
+        }
+        "cmd" => CommandBuilder::new("cmd.exe"),
+        _ => {
+            // Preferisce PowerShell 7 (pwsh.exe), con fallback gestibile su Windows PowerShell
+            let mut cmd = CommandBuilder::new("pwsh.exe");
+            cmd.arg("-NoLogo");
+            cmd
+        }
+    }
+}

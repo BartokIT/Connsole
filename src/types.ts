@@ -1,0 +1,229 @@
+export type ProtocolType = 'ssh' | 'powershell' | 'wsl';
+
+export type AuthMethod =
+  | 'ssh-key'
+  | 'credential-manager'
+  | 'portable-vault'
+  | 'agent';
+
+export type TerminalColorSchemeId =
+  | 'windows-dark'
+  | 'prod-crimson'
+  | 'nord'
+  | 'dracula'
+  | 'solarized-dark'
+  | 'monokai';
+
+export interface SessionFolder {
+  id: string;
+  name: string;
+  parentId: string | null;
+  /** null/undefined = eredita dalla cartella padre */
+  colorScheme?: TerminalColorSchemeId | null;
+  /** null/undefined = eredita; 'none' = disattiva esplicitamente; altrimenti ID tunnel */
+  autoTunnelId?: string | null;
+}
+
+export interface SessionProfile {
+  id: string;
+  name: string;
+  folderId: string | null;
+  folder?: string;
+  protocol: ProtocolType;
+  host: string;
+  port: number;
+  username: string;
+  authMethod: AuthMethod;
+  keyPath?: string;
+  defaultPath: string;
+  termType: string;
+  trueColor: boolean;
+  osc52Clipboard: boolean;
+  /** null/undefined = eredita dalla gerarchia cartelle */
+  colorScheme?: TerminalColorSchemeId | null;
+  /** null/undefined = eredita; 'none' = disattiva esplicitamente; altrimenti ID tunnel */
+  autoTunnelId?: string | null;
+}
+
+export type TerminalLineTone =
+  | 'default'
+  | 'prompt'
+  | 'info'
+  | 'success'
+  | 'warning'
+  | 'error'
+  | 'muted'
+  | 'accent';
+
+export interface TerminalLine {
+  id: string;
+  text: string;
+  tone?: TerminalLineTone;
+}
+
+export type ActiveTuiMode = null | 'tmux' | 'textual';
+
+export interface TerminalPane {
+  paneId: string;
+  sessionId: string;
+  cwd: string;
+  history: string[];
+  outputLines: TerminalLine[];
+  activeTuiMode: ActiveTuiMode;
+  connected: boolean;
+  multiExecSelected: boolean;
+}
+
+export type SplitLayoutMode = 'single' | 'split-vertical' | 'split-horizontal';
+
+export type WorkspaceTabKind = 'terminal' | 'ai-agent';
+
+export type AiAgentId =
+  | 'antigravity'
+  | 'claude-code'
+  | 'codex'
+  | 'gemini-cli'
+  | 'opencode'
+  | 'goose';
+
+export interface AiAgentProvider {
+  id: AiAgentId;
+  name: string;
+  vendor: string;
+  command: string;
+  args: string[];
+  protocolLabel: string;
+  nativeAcp: boolean;
+  detectedOnHost: boolean;
+  version?: string;
+  description: string;
+}
+
+export interface McpPermissions {
+  listOpenTabs: boolean;
+  readTerminalBuffer: boolean;
+  readSftpFile: boolean;
+  proposeTerminalCommand: boolean;
+}
+
+export interface LocalMcpState {
+  enabled: boolean;
+  port: number;
+  transport: 'loopback-http' | 'named-pipe';
+  authTokenPreview: string;
+  permissions: McpPermissions;
+  totalCalls: number;
+}
+
+export interface AiPermissionRequest {
+  id: string;
+  kind: 'run-in-ssh-tab' | 'apply-host-patch';
+  title: string;
+  detail: string;
+  targetTabId?: string;
+  targetTabTitle?: string;
+  command?: string;
+  filePath?: string;
+  diffPreview?: string;
+  status: 'pending' | 'approved' | 'rejected';
+}
+
+export interface AiToolCallRecord {
+  id: string;
+  toolName: string;
+  source: 'acp' | 'mcp-connsole';
+  summary: string;
+  outputPreview?: string;
+  status: 'done' | 'blocked';
+}
+
+export interface AiAgentMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  text: string;
+  timestamp: string;
+  toolCalls?: AiToolCallRecord[];
+  permissionRequest?: AiPermissionRequest;
+}
+
+export interface AiAgentTabState {
+  agentId: AiAgentId;
+  hostCwd: string;
+  mode: 'agent' | 'plan';
+  mcpConnected: boolean;
+  messages: AiAgentMessage[];
+}
+
+export interface WorkspaceTab {
+  tabId: string;
+  title: string;
+  kind?: WorkspaceTabKind;
+  layout: SplitLayoutMode;
+  panes: TerminalPane[];
+  activePaneId: string;
+  agentState?: AiAgentTabState;
+}
+
+export interface VirtualFileNode {
+  name: string;
+  type: 'dir' | 'file';
+  permissions: string;
+  size: number;
+  modified: string;
+  content?: string;
+  children?: VirtualFileNode[];
+}
+
+export type HostFileSystems = Record<string, VirtualFileNode>;
+
+export type TunnelType = 'local' | 'remote' | 'dynamic';
+
+export interface SshTunnel {
+  id: string;
+  name: string;
+  sessionId: string;
+  type: TunnelType;
+  localPort: number;
+  remoteHost: string;
+  remotePort: number;
+  active: boolean;
+  ephemeralPort?: number;
+  transferredKb: number;
+}
+
+export interface MacroItem {
+  id: string;
+  name: string;
+  description: string;
+  commands: string[];
+  createdAt: string;
+}
+
+export interface TransferJob {
+  id: string;
+  fileName: string;
+  direction: 'upload' | 'download';
+  targetLabel: string;
+  sizeKb: number;
+  progress: number;
+  status: 'running' | 'completed';
+}
+
+export type SidebarTab = 'sessions' | 'sftp' | 'tunnels' | 'macros' | 'agents';
+
+export type AppTopView = 'prototype' | 'blueprint';
+
+export type BlueprintSectionId =
+  | 'architecture'
+  | 'tui-compat'
+  | 'citrix-rdsh'
+  | 'crates'
+  | 'ipc'
+  | 'security'
+  | 'roadmap';
+
+export interface EnvironmentProfile {
+  citrixRdshMode: boolean;
+  followTerminalFolder: boolean;
+  sftpTransferTarget: 'local' | 'citrix-client-drive';
+}
