@@ -164,6 +164,13 @@ function buildWelcomeLines(
       { id: makeId('ln'), text: "Digita 'help', 'Get-Process', 'Get-Service' oppure 'textual-demo'.", tone: 'info' },
     ];
   }
+  if (session.protocol === 'msys2') {
+    return [
+      { id: makeId('ln'), text: 'MSYS2 UCRT64 (bash su Windows ConPTY)', tone: 'accent' },
+      ...tunnelLine,
+      { id: makeId('ln'), text: "Digita 'help' per i comandi della demo.", tone: 'info' },
+    ];
+  }
   if (session.protocol === 'wsl') {
     return [
       { id: makeId('ln'), text: 'Ubuntu 24.04.1 LTS (WSL2 su Windows ConPTY)', tone: 'accent' },

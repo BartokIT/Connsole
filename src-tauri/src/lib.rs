@@ -159,15 +159,17 @@ fn vault_delete_secret(
 }
 
 #[tauri::command]
-fn open_local_pty(
+async fn open_local_pty(
     state: State<'_, AppState>,
     request: LocalPtyRequest,
     on_data: Channel<Vec<u8>>,
 ) -> Result<PtyOpenResponse, String> {
-    state
-        .pty
-        .open_local(request, on_data)
-        .map_err(|e| e.to_string())
+    // Fuori dal thread UI: il primo avvio di MSYS2 estrae l'ambiente su disco
+    let pty = state.pty.clone();
+    tauri::async_runtime::spawn_blocking(move || pty.open_local(request, on_data))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]

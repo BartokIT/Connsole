@@ -49,6 +49,7 @@ const CITRIX_FLUSH_INTERVAL_MS = 33; // ~30fps throttle for Citrix HDX / RDSH
 
 function resolveLocalShell(session: SessionProfile): LocalPtyRequest['shell'] {
   if (session.protocol === 'wsl') return 'wsl';
+  if (session.protocol === 'msys2') return 'msys2';
   if (session.protocol === 'powershell') return 'powershell';
   return 'cmd';
 }

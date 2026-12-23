@@ -1,6 +1,6 @@
 [package]
 name = "connsole"
-version = "0.1.0"
+version = "0.1.14"
 description = "Connsole — Client terminale Windows 11 all-in-one (ConPTY, SSHv2, SFTP, Tunnel, Citrix RDSH)"
 authors = ["Connsole Team"]
 edition = "2021"
@@ -27,6 +27,10 @@ uuid = { version = "1", features = ["v4"] }
 
 # Local ConPTY (PowerShell 7, WSL2, CMD)
 portable-pty = "0.8"
+
+# Estrazione dell'archivio MSYS2 incorporato (.tar.xz)
+tar = { version = "0.4", default-features = false }
+liblzma = { version = "0.4", features = ["static"] }
 
 # Native SSHv2 & Multiplexed SFTP
 russh = "0.49"

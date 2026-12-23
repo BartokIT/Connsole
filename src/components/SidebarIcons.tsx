@@ -88,6 +88,17 @@ export const ProtocolHostGlyph: React.FC<{ protocol: ProtocolType; className?: s
     );
   }
 
+  if (protocol === 'msys2') {
+    return (
+      <svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+        <rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.8" fill="#A855F7" fillOpacity="0.2" stroke="#C084FC" strokeWidth="1.1" />
+        <path d="M1.75 5H14.25" stroke="#C084FC" strokeOpacity="0.55" strokeWidth="1" />
+        <path d="M4.4 11.4V7.4L6.4 9.6L8.4 7.4V11.4" stroke="#E9D5FF" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M10 11.4H12" stroke="#C084FC" strokeWidth="1.4" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
   if (protocol === 'cmd') {
     return (
       <svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">

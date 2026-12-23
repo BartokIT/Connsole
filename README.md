@@ -23,7 +23,7 @@
 ## Caratteristiche principali
 
 ### Terminali nativi Windows & SSHv2
-- **ConPTY nativo (`portable-pty`)**: supporto completo per **PowerShell**, **Prompt dei comandi (CMD)** e **WSL2**.
+- **ConPTY nativo (`portable-pty`)**: supporto completo per **PowerShell**, **Prompt dei comandi (CMD)**, **WSL2** e **MSYS2** (bash e `pacman` incorporati, senza diritti di amministratore).
 - **SSHv2 nativo in Rust (`russh`)**:
   - Verifica host key contro `~/.ssh/known_hosts` con **TOFU** (Trust On First Use) e blocco immediato con alert in caso di mismatch **MITM**.
   - Autenticazione tramite **chiave privata** (Ed25519 / ECDSA / RSA), **Windows OpenSSH Agent / Pageant**, **Windows Credential Manager (DPAPI)** e **Portable Encrypted Vault**.
@@ -90,9 +90,17 @@ Tutte le scorciatoie applicative sono confinate su `Ctrl+Shift+*` per lasciare l
 
 ## Installazione rapida (Windows 11 x64)
 
-1. Scarica `Connsole-v0.1.13-windows-x64.zip` dalla pagina [Releases](https://github.com/BartokIT/Connsole/releases/latest).
-2. Estrai l'archivio in una cartella a piacere (mantieni `Connsole.exe` e `WebView2Loader.dll` insieme).
+1. Scarica `Connsole-v0.1.14-windows-x64.zip` dalla pagina [Releases](https://github.com/BartokIT/Connsole/releases/latest).
+2. Estrai l'archivio in una cartella a piacere (mantieni insieme `Connsole.exe`, `WebView2Loader.dll` e `msys2-base-x86_64-*.tar.xz`).
 3. Avvia **`Connsole.exe`** (WebView2 è già preinstallato su Windows 11).
+
+---
+
+### Sessioni MSYS2
+
+Crea una sessione con protocollo **MSYS2 bash (incorporato)**. Al primo avvio Connsole estrae l'ambiente in `%LOCALAPPDATA%\Connsole\msys64` (circa 230 MB) e prepara `pacman`, anche offline. Per ripartire da zero chiudi Connsole ed elimina quella cartella: verranno rimossi anche i pacchetti installati e la home MSYS2.
+
+MSYS2 è distribuito senza modifiche dall'[archivio ufficiale](https://github.com/msys2/msys2-installer/releases); le licenze dei singoli pacchetti sono in `msys64\usr\share\licenses` e i sorgenti su [packages.msys2.org](https://packages.msys2.org).
 
 ---
 
@@ -115,4 +123,12 @@ docker run --rm -v "${PWD}:/workspace" -w /workspace node:22-bookworm bash -c "n
 
 # 2. Cross-compilazione release Windows x64 (con bundle frontend incorporato)
 docker run --rm -v "${PWD}:/workspace" -w /workspace/src-tauri rust:latest bash -c "apt-get update -qq && apt-get install -y -qq mingw-w64 && rustup target add x86_64-pc-windows-gnu && CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar cargo build --release --features custom-protocol --target x86_64-pc-windows-gnu"
+```
+
+Per creare lo zip di release aggiungi accanto all'eseguibile `WebView2Loader.dll` e l'archivio MSYS2, verificandone l'hash:
+
+```powershell
+gh release download 2026-12-16 -R msys2/msys2-installer -p "msys2-base-x86_64-20261216.tar.xz"
+# atteso: 4fc0648206189b7a97146dcd52ab305e26f64475910d7933f2e905d3d5c2b702
+(Get-FileHash msys2-base-x86_64-20261216.tar.xz).Hash
 ```
