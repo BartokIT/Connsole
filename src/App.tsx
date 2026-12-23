@@ -10,15 +10,18 @@ import {
   Pencil,
   Plus,
   Radio,
+  RotateCw,
   Rows2,
   Search,
   Send,
+  Settings,
   SlidersHorizontal,
   Terminal,
   X,
 } from 'lucide-react';
 import { AiAgentTabView } from './components/AiAgentTabView';
 import { BlueprintView } from './components/BlueprintView';
+import { CitrixIcaTabView } from './components/CitrixIcaTabView';
 import {
   FolderModal,
   SessionModal,
@@ -27,6 +30,7 @@ import {
 } from './components/Modals';
 import { ResizableSplitPanes } from './components/ResizableSplitPanes';
 import { SessionsYamlModal } from './components/SessionsYamlModal';
+import { SettingsModal } from './components/SettingsModal';
 import { SidebarPanel } from './components/SidebarPanel';
 import { SplitSessionModal } from './components/SplitSessionModal';
 import { TerminalPaneView } from './components/TerminalPaneView';
@@ -42,15 +46,20 @@ import {
   INITIAL_SESSIONS,
   INITIAL_TUNNELS,
 } from './data/initialData';
-import { TERMINAL_THEMES } from './data/terminalThemes';
+import {
+  DEFAULT_APP_SETTINGS,
+  resolveTerminalTheme,
+} from './data/terminalThemes';
 import {
   AiAgentId,
   AiAgentMessage,
   AiAgentProvider,
   AiPermissionRequest,
   AiToolCallRecord,
+  AppSettings,
   AppTopView,
   BlueprintSectionId,
+  CustomTerminalTheme,
   EnvironmentProfile,
   HostFileSystems,
   LocalMcpState,
@@ -64,11 +73,13 @@ import {
   TerminalLine,
   TerminalPane,
   TransferJob,
+  SftpLoadState,
   VirtualFileNode,
   WorkspaceTab,
 } from './types';
 import {
   getFolderPath,
+  DEFAULT_SESSION_ACCENT,
   resolveSessionSettings,
   SettingSource,
 } from './utils/folderTree';
@@ -79,7 +90,16 @@ import {
   mutateFileSystem,
 } from './utils/shellEngine';
 import { mergeImportedData } from './utils/sessionYaml';
-import { AcpStreamEvent, isTauriRuntime, tauriBridge } from './lib/tauriBridge';
+import {
+  AcpStreamEvent,
+  isTauriRuntime,
+  ProxyEnvConfig,
+  SystemProxyInfo,
+  tauriBridge,
+} from './lib/tauriBridge';
+
+/** Attesa prima di mostrare il loader SFTP: evita sfarfallii sulle cartelle veloci */
+const SFTP_LOADER_DELAY_MS = 200;
 
 const STORAGE_KEYS = {
   sessions: 'micaterm_sessions_v2',
@@ -88,6 +108,8 @@ const STORAGE_KEYS = {
   macros: 'micaterm_macros_v1',
   env: 'micaterm_env_v1',
   mcp: 'connsole_mcp_v1',
+  settings: 'connsole_settings_v1',
+  customThemes: 'connsole_custom_themes_v1',
 };
 
 const CMD_INSTALLER_SESSION: SessionProfile = {
@@ -226,6 +248,7 @@ export default function App() {
   const [aiAgents, setAiAgents] = useState<AiAgentProvider[]>(DEFAULT_AI_AGENTS);
   const acpSessionMapRef = useRef<Record<string, string>>({});
   const tabAutoApproveRef = useRef<Record<string, boolean>>({});
+  const tabElementRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const [mcpProposal, setMcpProposal] = useState<{
     proposalId: string;
     ptyId: string;
@@ -298,6 +321,26 @@ export default function App() {
     defaultParentId: string | null;
   }>({ open: false, editingFolder: null, defaultParentId: null });
   const [tunnelModalOpen, setTunnelModalOpen] = useState(false);
+  const [editingTunnel, setEditingTunnel] = useState<SshTunnel | null>(null);
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [appSettings, setAppSettings] = useState<AppSettings>(() => ({
+    ...DEFAULT_APP_SETTINGS,
+    ...loadStored<Partial<AppSettings>>(STORAGE_KEYS.settings, {}),
+  }));
+  const [customThemes, setCustomThemes] = useState<CustomTerminalTheme[]>(() =>
+    loadStored<CustomTerminalTheme[]>(STORAGE_KEYS.customThemes, [])
+  );
+  const [systemProxy, setSystemProxy] = useState<SystemProxyInfo | null>(null);
+  const [tunnelPasswordPrompt, setTunnelPasswordPrompt] = useState<{
+    tunnel: SshTunnel;
+    sourceNote?: string;
+    targetLabel: string;
+    needsTargetPassword: boolean;
+    bastionLabel?: string;
+    needsBastionPassword: boolean;
+    targetPassword: string;
+    bastionPassword: string;
+  } | null>(null);
   const [yamlModalState, setYamlModalState] = useState<{
     open: boolean;
     initialTab: 'export' | 'import';
@@ -333,6 +376,7 @@ export default function App() {
   const [panePtyMap, setPanePtyMap] = useState<Record<string, string>>({});
   const [liveSftpChildren, setLiveSftpChildren] = useState<VirtualFileNode[] | null>(null);
   const [sftpRefreshTick, setSftpRefreshTick] = useState(0);
+  const [sftpLoadState, setSftpLoadState] = useState<SftpLoadState>('idle');
   const [pendingDelete, setPendingDelete] = useState<
     | { kind: 'session'; id: string; name: string }
     | { kind: 'folder'; id: string; name: string }
@@ -494,6 +538,75 @@ export default function App() {
 
   useEffect(() => {
     try {
+      localStorage.setItem(STORAGE_KEYS.settings, JSON.stringify(appSettings));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [appSettings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.customThemes, JSON.stringify(customThemes));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [customThemes]);
+
+  const refreshSystemProxy = useCallback(() => {
+    if (!isTauriRuntime()) return;
+    tauriBridge
+      .getSystemProxy()
+      .then((info) => setSystemProxy(info))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refreshSystemProxy();
+  }, [refreshSystemProxy]);
+
+  const effectiveProxyEnv = useMemo<ProxyEnvConfig | null>(() => {
+    if (appSettings.proxyMode === 'none') return null;
+    if (appSettings.proxyMode === 'manual') {
+      const hp = appSettings.manualHttpProxy.trim();
+      const hsp = appSettings.manualHttpsProxy.trim() || hp;
+      const np = appSettings.manualNoProxy.trim();
+      if (!hp && !hsp) return null;
+      return {
+        httpProxy: hp || hsp,
+        httpsProxy: hsp || hp,
+        noProxy: np || undefined,
+      };
+    }
+    if (systemProxy?.enabled) {
+      return {
+        httpProxy: systemProxy.httpProxy,
+        httpsProxy: systemProxy.httpsProxy,
+        noProxy: systemProxy.noProxy,
+      };
+    }
+    return null;
+  }, [appSettings, systemProxy]);
+
+  const handleReconnectPane = (tabId: string, paneId: string) => {
+    setTabs((prev) =>
+      prev.map((t) =>
+        t.tabId === tabId
+          ? {
+              ...t,
+              panes: t.panes.map((p) =>
+                p.paneId === paneId
+                  ? { ...p, reconnectSeq: (p.reconnectSeq ?? 0) + 1 }
+                  : p
+              ),
+            }
+          : t
+      )
+    );
+    notify('Riconnessione sessione avviata...');
+  };
+
+  useEffect(() => {
+    try {
       localStorage.setItem(STORAGE_KEYS.sessions, JSON.stringify(sessions));
     } catch {
       // Ignore storage error
@@ -555,6 +668,19 @@ export default function App() {
     return sessions.find((s) => s.id === activePane.sessionId) || sessions[0];
   }, [activePane, sessions]);
 
+  // Cornice unica tab + terminale: il colore è quello della sessione nel pannello attivo
+  const isTerminalTabActive =
+    Boolean(activeTab) && activeTab?.kind !== 'ai-agent' && activeTab?.kind !== 'citrix-ica';
+  const activeFrameColor = useMemo(() => {
+    if (!isTerminalTabActive) return null;
+    const session = sessions.find((s) => s.id === activePane?.sessionId);
+    return (
+      (session && resolveSessionSettings(session, folders).accentColor) || DEFAULT_SESSION_ACCENT
+    );
+  }, [isTerminalTabActive, activePane?.sessionId, sessions, folders]);
+  // Con la barra Multi-Exec aperta il terminale non tocca la barra dei tab
+  const isTerminalJoinedToTab = isTerminalTabActive && !multiExecEnabled;
+
   const activeSshPtyId = useMemo(() => {
     if (!activePane || activeSession?.protocol !== 'ssh') return null;
     return panePtyMap[activePane.paneId] || null;
@@ -564,9 +690,17 @@ export default function App() {
   useEffect(() => {
     if (!isTauriRuntime() || !activeSshPtyId) {
       setLiveSftpChildren(null);
+      setSftpLoadState('idle');
       return;
     }
     let cancelled = false;
+    setSftpLoadState('pending');
+    const slowTimer = window.setTimeout(() => setSftpLoadState('slow'), SFTP_LOADER_DELAY_MS);
+    const finishLoading = (children: VirtualFileNode[]) => {
+      window.clearTimeout(slowTimer);
+      setLiveSftpChildren(children);
+      setSftpLoadState('idle');
+    };
     const mapEntries = (entries: { name: string; entryType: 'dir' | 'file'; permissions: string; size: number; modified: string }[]) =>
       entries.map((entry) => ({
         name: entry.name,
@@ -580,7 +714,7 @@ export default function App() {
       .sftpListDir(activeSshPtyId, sftpPath)
       .then((entries) => {
         if (cancelled) return;
-        setLiveSftpChildren(mapEntries(entries));
+        finishLoading(mapEntries(entries));
       })
       .catch(() => {
         if (cancelled) return;
@@ -596,16 +730,17 @@ export default function App() {
           })
           .then((entries) => {
             if (cancelled || !entries) return;
-            setLiveSftpChildren(mapEntries(entries));
+            finishLoading(mapEntries(entries));
           })
           .catch(() => {
             if (!cancelled) {
-              setLiveSftpChildren([]);
+              finishLoading([]);
             }
           });
       });
     return () => {
       cancelled = true;
+      window.clearTimeout(slowTimer);
     };
   }, [activeSshPtyId, sftpPath, sftpRefreshTick]);
 
@@ -741,6 +876,30 @@ export default function App() {
         [session.id]: cloneNode(INITIAL_HOST_FS['sess-prod-api']),
       }));
     }
+  };
+
+  const handleFocusOrOpenSessionTab = (session: SessionProfile) => {
+    const existingTab = tabs.find(
+      (t) =>
+        t.kind !== 'ai-agent' &&
+        t.panes.some((p) => p.sessionId === session.id)
+    );
+    if (existingTab) {
+      const matchingPane = existingTab.panes.find((p) => p.sessionId === session.id);
+      if (matchingPane && existingTab.activePaneId !== matchingPane.paneId) {
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.tabId === existingTab.tabId
+              ? { ...t, activePaneId: matchingPane.paneId }
+              : t
+          )
+        );
+      }
+      setActiveTabId(existingTab.tabId);
+      setTopView('prototype');
+      return;
+    }
+    handleOpenSessionTab(session);
   };
 
   const handleAcpStreamEvent = useCallback((tabId: string, event: AcpStreamEvent) => {
@@ -1163,6 +1322,57 @@ export default function App() {
     [notify]
   );
 
+  const handleOpenCitrixTab = () => {
+    const tabId = makeId('tab-citrix');
+    const newTab: WorkspaceTab = {
+      tabId,
+      title: 'Citrix ICA',
+      kind: 'citrix-ica',
+      layout: 'single',
+      panes: [],
+      activePaneId: '',
+      citrixState: {
+        embedInTab: true,
+      },
+    };
+    setTabs((prev) => [...prev, newTab]);
+    setActiveTabId(tabId);
+    setTopView('prototype');
+  };
+
+  const handleInstallCitrixWorkspace = () => {
+    const installCmd =
+      'winget install --id Citrix.Workspace -e --accept-source-agreements --accept-package-agreements';
+    const pane: TerminalPane = {
+      ...createPaneFromSession(CMD_INSTALLER_SESSION),
+      outputLines: [
+        {
+          id: makeId('ln'),
+          text: 'Installazione Citrix Workspace App (include wfica32.exe e CCMSDK64.dll)',
+          tone: 'accent',
+        },
+        {
+          id: makeId('ln'),
+          text: `Comando: ${installCmd}`,
+          tone: 'info',
+        },
+      ],
+      initialCommand: installCmd,
+    };
+    const tabId = makeId('tab-install-citrix');
+    const newTab: WorkspaceTab = {
+      tabId,
+      title: 'Installa Citrix Workspace',
+      layout: 'single',
+      panes: [pane],
+      activePaneId: pane.paneId,
+    };
+    setTabs((prev) => [...prev, newTab]);
+    setActiveTabId(tabId);
+    setTopView('prototype');
+    notify('Avviata installazione di Citrix Workspace App nel Prompt dei comandi (CMD).');
+  };
+
   const handleOpenAiAgentTab = (agentId: AiAgentId = 'antigravity') => {
     const provider = aiAgents.find((a) => a.id === agentId) || aiAgents[0];
     const defaultHostCwd = 'C:\\Users\\Public';
@@ -1579,6 +1789,12 @@ export default function App() {
   };
 
   const handleCloseTab = (tabId: string) => {
+    const closingTab = tabs.find((t) => t.tabId === tabId);
+    if (closingTab?.kind === 'citrix-ica' && closingTab.citrixState?.citrixSessionId && isTauriRuntime()) {
+      tauriBridge
+        .citrixCloseSession(closingTab.citrixState.citrixSessionId, false)
+        .catch(() => {});
+    }
     const acpId = acpSessionMapRef.current[tabId];
     if (acpId && isTauriRuntime()) {
       delete acpSessionMapRef.current[tabId];
@@ -1616,8 +1832,46 @@ export default function App() {
   };
 
   const startNativeTunnel = useCallback(
-    (tunnel: SshTunnel, sourceNote?: string) => {
+    (
+      tunnel: SshTunnel,
+      sourceNote?: string,
+      credentials?: { password?: string; bastionPassword?: string }
+    ) => {
       if (!isTauriRuntime()) return;
+      const tunnelSession = sessions.find((s) => s.id === tunnel.sessionId);
+      if (!tunnelSession || tunnelSession.protocol !== 'ssh') {
+        notify(`Sessione SSH associata al tunnel '${tunnel.name}' non trovata.`);
+        return;
+      }
+
+      const resolved = resolveSessionSettings(tunnelSession, folders);
+      const bastionSession = resolved.bastionSessionId
+        ? sessions.find((s) => s.id === resolved.bastionSessionId) || null
+        : null;
+
+      const needsTargetPassword =
+        tunnelSession.authMethod === 'password-prompt' &&
+        credentials?.password === undefined;
+      const needsBastionPassword =
+        bastionSession?.authMethod === 'password-prompt' &&
+        credentials?.bastionPassword === undefined;
+
+      if (needsTargetPassword || needsBastionPassword) {
+        setTunnelPasswordPrompt({
+          tunnel,
+          sourceNote,
+          targetLabel: `${tunnelSession.username}@${tunnelSession.host}:${tunnelSession.port || 22}`,
+          needsTargetPassword,
+          bastionLabel: bastionSession
+            ? `${bastionSession.username}@${bastionSession.host}:${bastionSession.port || 22}`
+            : undefined,
+          needsBastionPassword,
+          targetPassword: '',
+          bastionPassword: '',
+        });
+        return;
+      }
+
       tauriBridge
         .startTunnel({
           id: tunnel.id,
@@ -1627,6 +1881,25 @@ export default function App() {
           remoteHost: tunnel.remoteHost,
           remotePort: tunnel.remotePort,
           allowEphemeralFallback: envProfile.citrixRdshMode,
+          sshTarget: {
+            host: tunnelSession.host,
+            port: tunnelSession.port || 22,
+            username: tunnelSession.username,
+            authMethod: tunnelSession.authMethod,
+            keyPath: tunnelSession.keyPath,
+            password: credentials?.password,
+            bastion: bastionSession
+              ? {
+                  sessionId: bastionSession.id,
+                  host: bastionSession.host,
+                  port: bastionSession.port || 22,
+                  username: bastionSession.username,
+                  authMethod: bastionSession.authMethod,
+                  keyPath: bastionSession.keyPath,
+                  password: credentials?.bastionPassword,
+                }
+              : null,
+          },
         })
         .then((info) => {
           setTunnels((prev) =>
@@ -1635,6 +1908,8 @@ export default function App() {
                 ? {
                     ...t,
                     active: true,
+                    dedicatedSsh: info.dedicatedSsh,
+                    activeConnections: 0,
                     ephemeralPort: info.usedEphemeralFallback
                       ? info.boundLocalPort
                       : undefined,
@@ -1645,7 +1920,9 @@ export default function App() {
           notify(
             `Tunnel '${tunnel.name}' attivo su 127.0.0.1:${info.boundLocalPort}${
               info.usedEphemeralFallback ? ' (porta effimera RDSH)' : ''
-            }${sourceNote ? ` · ${sourceNote}` : ''}.`
+            }${info.dedicatedSsh ? ' · SSH ad-hoc' : ''}${
+              sourceNote ? ` · ${sourceNote}` : ''
+            }.`
           );
         })
         .catch((err: unknown) => {
@@ -1653,8 +1930,55 @@ export default function App() {
           notify(`Errore avvio tunnel '${tunnel.name}': ${msg}`);
         });
     },
-    [envProfile.citrixRdshMode, notify]
+    [sessions, folders, envProfile.citrixRdshMode, notify]
   );
+
+  // Monitoraggio periodico (ogni 4s) dello stato reale dei tunnel attivi (keepalive SSH + traffico live)
+  const hasActiveTunnels = useMemo(() => tunnels.some((t) => t.active), [tunnels]);
+  useEffect(() => {
+    if (!isTauriRuntime() || !hasActiveTunnels) return;
+    let cancelled = false;
+    const poll = () => {
+      tauriBridge
+        .getTunnelsStatus()
+        .then((statuses) => {
+          if (cancelled) return;
+          const byId = new Map(statuses.map((s) => [s.id, s]));
+          const droppedNames: string[] = [];
+          setTunnels((prev) =>
+            prev.map((t) => {
+              if (!t.active) return t;
+              const st = byId.get(t.id);
+              if (!st || !st.alive) {
+                droppedNames.push(t.name);
+                return {
+                  ...t,
+                  active: false,
+                  activeConnections: 0,
+                  ephemeralPort: undefined,
+                };
+              }
+              return {
+                ...t,
+                activeConnections: st.activeConnections,
+                transferredKb: st.transferredKb,
+                dedicatedSsh: st.dedicatedSsh,
+                ephemeralPort: st.usedEphemeralFallback ? st.boundLocalPort : undefined,
+              };
+            })
+          );
+          for (const name of droppedNames) {
+            notify(`Tunnel '${name}' disconnesso: connessione SSH interrotta (keepalive scaduto).`);
+          }
+        })
+        .catch(() => {});
+    };
+    const timer = window.setInterval(poll, 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [hasActiveTunnels, notify]);
 
   const handleToggleTunnel = useCallback(
     (id: string) => {
@@ -1708,16 +2032,16 @@ export default function App() {
         return next;
       });
       if (ptyId && session.protocol === 'ssh' && isTauriRuntime()) {
-        const resolved = resolveSessionSettings(session, folders);
-        const autoTunnel = resolved.autoTunnelId
-          ? tunnels.find((t) => t.id === resolved.autoTunnelId) || null
-          : null;
-        if (autoTunnel && !autoTunnel.active) {
-          startNativeTunnel(autoTunnel, formatSourceLabel(resolved.autoTunnelSource));
+        // Avvia automaticamente tutti i tunnel con autoStart abilitato associati a questa sessione SSH
+        const autoStartTunnels = tunnels.filter(
+          (t) => t.sessionId === session.id && t.autoStart && !t.active
+        );
+        for (const tun of autoStartTunnels) {
+          startNativeTunnel(tun, 'Autostart');
         }
       }
     },
-    [folders, tunnels, startNativeTunnel]
+    [tunnels, startNativeTunnel]
   );
 
   const handleBroadcastMultiExec = (e: React.FormEvent) => {
@@ -1835,7 +2159,8 @@ export default function App() {
     name: string;
     parentId: string | null;
     colorScheme: TerminalColorSchemeId | null;
-    autoTunnelId: string | null;
+    bastionSessionId: string | null;
+    accentColor: string | null;
   }) => {
     if (payload.id) {
       setFolders((prev) =>
@@ -1846,7 +2171,8 @@ export default function App() {
                 name: payload.name,
                 parentId: payload.parentId,
                 colorScheme: payload.colorScheme,
-                autoTunnelId: payload.autoTunnelId,
+                bastionSessionId: payload.bastionSessionId,
+                accentColor: payload.accentColor,
               }
             : f
         )
@@ -1858,7 +2184,8 @@ export default function App() {
         name: payload.name,
         parentId: payload.parentId,
         colorScheme: payload.colorScheme,
-        autoTunnelId: payload.autoTunnelId,
+        bastionSessionId: payload.bastionSessionId,
+        accentColor: payload.accentColor,
       };
       setFolders((prev) => [...prev, newFolder]);
       notify(`Cartella '${payload.name}' creata.`);
@@ -2276,6 +2603,22 @@ export default function App() {
     [activeTab]
   );
 
+  // Rendi sempre visibile nello scroll orizzontale la scheda attiva quando cambia
+  useEffect(() => {
+    if (!activeTabId) return;
+    const raf = window.requestAnimationFrame(() => {
+      const el = tabElementRefs.current[activeTabId];
+      if (el) {
+        el.scrollIntoView({
+          behavior: envProfile.citrixRdshMode ? 'auto' : 'smooth',
+          block: 'nearest',
+          inline: 'nearest',
+        });
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [activeTabId, tabs.length, envProfile.citrixRdshMode]);
+
   // Scorciatoie applicative riservate esclusivamente a Ctrl+Shift+*
   // (lascia passare Ctrl+B, Tab, Esc, Alt+Frecce, F1–F12 al terminale/TUI)
   useEffect(() => {
@@ -2370,6 +2713,7 @@ export default function App() {
               activeSession={activeSession}
               hostFsMap={hostFsMap}
               liveSftpChildren={liveSftpChildren}
+              sftpLoadState={sftpLoadState}
               sftpPath={sftpPath}
               onChangeSftpPath={handleChangeSftpPath}
               onOpenSftpFile={handleOpenSftpFile}
@@ -2380,11 +2724,21 @@ export default function App() {
               transferJobs={transferJobs}
               tunnels={tunnels}
               onToggleTunnel={handleToggleTunnel}
+              onEditTunnel={(tunnel) => {
+                setEditingTunnel(tunnel);
+                setTunnelModalOpen(true);
+              }}
               onDeleteTunnel={(id) => {
+                if (isTauriRuntime()) {
+                  tauriBridge.stopTunnel(id).catch(() => {});
+                }
                 setTunnels((prev) => prev.filter((t) => t.id !== id));
                 notify('Tunnel SSH rimosso.');
               }}
-              onOpenNewTunnelModal={() => setTunnelModalOpen(true)}
+              onOpenNewTunnelModal={() => {
+                setEditingTunnel(null);
+                setTunnelModalOpen(true);
+              }}
               macros={macros}
               isRecordingMacro={isRecordingMacro}
               recordedCommands={recordedCommands}
@@ -2415,7 +2769,8 @@ export default function App() {
                 setMacros((prev) => prev.filter((m) => m.id !== id));
                 notify('Macro eliminata.');
               }}
-              onOpenSessionTab={handleOpenSessionTab}
+              onOpenSessionTab={handleFocusOrOpenSessionTab}
+              onOpenSessionNewTab={handleOpenSessionTab}
               onOpenSessionSplit={(sess) => {
                 if (activeTab) {
                   handleSplitTabById(activeTab.tabId, 'split-vertical', sess);
@@ -2512,31 +2867,92 @@ export default function App() {
           {/* RIGHT WORKSPACE: WINDOWS 11 TABS + TOOLBAR + SPLIT TERMINALS */}
           <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#0D1016]">
             {/* Windows 11 Terminal Tab Strip */}
-            <div className="flex items-end justify-between gap-2 px-2.5 pt-2 bg-[#0A0D13] border-b border-[#2D384D] shrink-0">
-              <div className="flex items-end gap-1.5 overflow-x-auto min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setSidebarOpen((v) => !v)}
-                  title={sidebarOpen ? 'Nascondi pannello laterale' : 'Mostra pannello laterale'}
-                  className="p-2 mb-1.5 text-[#A8B5C8] hover:text-white hover:bg-[#1C2434] rounded cursor-pointer shrink-0"
-                >
-                  <PanelLeft className="w-4 h-4" />
-                </button>
+            <div
+              className="relative flex items-end justify-between gap-1.5 px-2.5 pt-1 bg-[#0A0D13] border-b border-[#2D384D] shrink-0"
+              style={
+                activeFrameColor
+                  ? { borderBottomColor: isTerminalJoinedToTab ? 'transparent' : activeFrameColor }
+                  : undefined
+              }
+            >
+              {/* Bordo superiore del terminale: largo quanto il riquadro (stesso rientro px-2.5) e coperto dal tab attivo */}
+              {isTerminalJoinedToTab && activeFrameColor && (
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-x-2.5 -bottom-px h-px pointer-events-none"
+                  style={{ backgroundColor: activeFrameColor }}
+                />
+              )}
+              <button
+                type="button"
+                onClick={() => setSidebarOpen((v) => !v)}
+                title={sidebarOpen ? 'Nascondi pannello laterale' : 'Mostra pannello laterale'}
+                className="p-2 mb-1.5 text-[#A8B5C8] hover:text-white hover:bg-[#1C2434] rounded cursor-pointer shrink-0"
+              >
+                <PanelLeft className="w-4 h-4" />
+              </button>
 
+              <div
+                className="tab-strip-scroll flex-1 min-w-0 -mb-px overflow-x-auto overflow-y-hidden"
+                onWheel={(e) => {
+                  if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                    e.currentTarget.scrollLeft += e.deltaY;
+                  }
+                }}
+              >
+                <div className="tab-strip-scroll-inner flex items-end gap-1.5 w-max pt-1">
                 {tabs.map((tab) => {
                   const isCurrent = tab.tabId === activeTab?.tabId;
                   const isMenuOpen = tabContextMenu?.tabId === tab.tabId;
                   const isRenaming = renamingTabId === tab.tabId;
+                  const primaryPane =
+                    tab.panes.find((p) => p.paneId === tab.activePaneId) || tab.panes[0];
+                  const primarySession =
+                    tab.kind !== 'ai-agent' && primaryPane
+                      ? sessions.find((s) => s.id === primaryPane.sessionId)
+                      : undefined;
+                  const tabAccent = primarySession
+                    ? resolveSessionSettings(primarySession, folders).accentColor
+                    : null;
+                  const currentFrameColor = isCurrent ? activeFrameColor : null;
+                  const tabCustomStyle: React.CSSProperties | undefined = currentFrameColor
+                    ? {
+                        borderTopWidth: '3px',
+                        borderTopColor: currentFrameColor,
+                        borderLeftColor: currentFrameColor,
+                        borderRightColor: currentFrameColor,
+                        // Sfondo opaco: il tab copre la linea sottostante e si fonde col terminale
+                        backgroundColor: '#0A0D13',
+                        backgroundImage: `linear-gradient(${currentFrameColor}42, ${currentFrameColor}42)`,
+                      }
+                    : tabAccent
+                      ? {
+                          borderTopWidth: '2px',
+                          borderTopColor: tabAccent,
+                          borderLeftColor: `${tabAccent}75`,
+                          borderRightColor: `${tabAccent}75`,
+                          borderBottomColor: `${tabAccent}75`,
+                          backgroundColor: `${tabAccent}26`,
+                        }
+                      : undefined;
                   return (
                     <div
                       key={tab.tabId}
+                      ref={(node) => {
+                        if (node) {
+                          tabElementRefs.current[tab.tabId] = node;
+                        } else {
+                          delete tabElementRefs.current[tab.tabId];
+                        }
+                      }}
+                      style={tabCustomStyle}
                       onContextMenu={(e) => {
                         e.preventDefault();
                         openTabMenuAt(tab.tabId, e.clientX, e.clientY);
                       }}
                       className={`group flex items-center gap-1.5 px-3 text-xs max-w-[270px] shrink-0 transition-colors ${
                         isCurrent
-                          ? 'bg-[#1D2535] border-t-2 border-t-[#4CC2FF] border-x border-x-[#384660] text-white font-semibold rounded-t-md pt-2 pb-2.5 -mb-px shadow-sm'
+                          ? 'bg-[#1D2535] border-t-2 border-t-[#4CC2FF] border-x border-x-[#384660] text-white font-semibold rounded-t-md pt-2 pb-2.5'
                           : 'bg-[#121722] hover:bg-[#182030] border border-[#232D3F] text-[#B4C0D3] hover:text-white rounded-md py-1.5 mb-1.5'
                       }`}
                     >
@@ -2595,12 +3011,23 @@ export default function App() {
                                   : 'text-[#8B7BC2] group-hover:text-[#A78BFA]'
                               }`}
                             />
-                          ) : (
-                            <Terminal
+                          ) : tab.kind === 'citrix-ica' ? (
+                            <Monitor
                               className={`w-3.5 h-3.5 shrink-0 ${
                                 isCurrent
                                   ? 'text-[#4CC2FF]'
                                   : 'text-[#7D8FA8] group-hover:text-[#4CC2FF]'
+                              }`}
+                            />
+                          ) : (
+                            <Terminal
+                              style={tabAccent ? { color: tabAccent } : undefined}
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                tabAccent
+                                  ? ''
+                                  : isCurrent
+                                    ? 'text-[#4CC2FF]'
+                                    : 'text-[#7D8FA8] group-hover:text-[#4CC2FF]'
                               }`}
                             />
                           )}
@@ -2657,37 +3084,38 @@ export default function App() {
                     </div>
                   );
                 })}
-
-                {/* + Button next to tabs: choose Session or Local AI Agent (ACP) */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (newTabMenu) {
-                      setNewTabMenu(null);
-                      return;
-                    }
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const menuWidth = 316;
-                    const menuHeight = 400;
-                    const x = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
-                    const y = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - menuHeight - 8));
-                    setTabContextMenu(null);
-                    setNewTabMenu({ x, y, mode: 'session', search: '' });
-                  }}
-                  title="Nuovo tab: scegli Sessione o Agente AI (ACP)"
-                  aria-label="Nuovo tab"
-                  aria-haspopup="menu"
-                  aria-expanded={Boolean(newTabMenu)}
-                  className={`p-1.5 mb-1.5 rounded cursor-pointer shrink-0 transition-colors ${
-                    newTabMenu
-                      ? 'bg-[#253045] text-[#4CC2FF]'
-                      : 'text-[#A8B5C8] hover:text-white hover:bg-[#1C2434]'
-                  }`}
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
+                </div>
               </div>
+
+              {/* + Button pinned outside the scroll container so it is ALWAYS visible */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (newTabMenu) {
+                    setNewTabMenu(null);
+                    return;
+                  }
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const menuWidth = 316;
+                  const menuHeight = 400;
+                  const x = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8));
+                  const y = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - menuHeight - 8));
+                  setTabContextMenu(null);
+                  setNewTabMenu({ x, y, mode: 'session', search: '' });
+                }}
+                title="Nuovo tab: scegli Sessione o Agente AI (ACP)"
+                aria-label="Nuovo tab"
+                aria-haspopup="menu"
+                aria-expanded={Boolean(newTabMenu)}
+                className={`p-1.5 mb-1.5 rounded cursor-pointer shrink-0 transition-colors ${
+                  newTabMenu
+                    ? 'bg-[#253045] text-[#4CC2FF]'
+                    : 'text-[#A8B5C8] hover:text-white hover:bg-[#1C2434]'
+                }`}
+              >
+                <Plus className="w-4 h-4" />
+              </button>
 
               {/* Compact right-side controls (Multi-Exec + Citrix/Win11 runtime toggle) */}
               <div className="flex items-center gap-2 pr-2 pb-1.5 shrink-0">
@@ -2732,6 +3160,15 @@ export default function App() {
                       : 'Windows 11 · WebGL'}
                   </span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setSettingsModalOpen(true)}
+                  title="Impostazioni (Proxy, Font, Schemi colori personalizzati)"
+                  aria-label="Impostazioni"
+                  className="p-1.5 rounded text-[#8E9CB2] hover:text-white hover:bg-[#1A2232] cursor-pointer transition-colors"
+                >
+                  <Settings className="w-4 h-4" />
+                </button>
               </div>
             </div>
 
@@ -2762,7 +3199,11 @@ export default function App() {
             )}
 
             {/* SPLIT TERMINAL PANES OR NATIVE AI AGENT ACP TAB (ALL TABS KEPT MOUNTED) */}
-            <div className="flex-1 min-h-0 p-2.5 overflow-hidden relative">
+            <div
+              className={`flex-1 min-h-0 overflow-hidden relative ${
+                isTerminalJoinedToTab ? 'px-2.5 pb-2.5' : 'p-2.5'
+              }`}
+            >
               {tabs.length === 0 ? (
                 <div className="h-full w-full flex flex-col items-center justify-center text-center gap-4 border border-dashed border-[#262E3D] rounded-md bg-[#0A0D12]/60 p-6">
                   <Terminal className="w-8 h-8 text-[#4CC2FF]/70" />
@@ -2805,7 +3246,42 @@ export default function App() {
                       key={tab.tabId}
                       className={isTabVisible ? 'h-full w-full' : 'hidden'}
                     >
-                      {tab.kind === 'ai-agent' && tab.agentState ? (
+                      {tab.kind === 'citrix-ica' && tab.citrixState ? (
+                        <CitrixIcaTabView
+                          tabId={tab.tabId}
+                          citrixState={tab.citrixState}
+                          isVisible={isTabVisible && topView === 'prototype'}
+                          overlayActive={Boolean(
+                            sessionModalOpen ||
+                              folderModalState.open ||
+                              tunnelModalOpen ||
+                              settingsModalOpen ||
+                              yamlModalState.open ||
+                              sftpEditorState ||
+                              splitPickerState?.open ||
+                              tabContextMenu ||
+                              newTabMenu ||
+                              mcpProposal ||
+                              pendingDelete ||
+                              tunnelPasswordPrompt
+                          )}
+                          onUpdateState={(patch, nextTitle) =>
+                            setTabs((prev) =>
+                              prev.map((t) =>
+                                t.tabId === tab.tabId && t.citrixState
+                                  ? {
+                                      ...t,
+                                      title: nextTitle || t.title,
+                                      citrixState: { ...t.citrixState, ...patch },
+                                    }
+                                  : t
+                              )
+                            )
+                          }
+                          onInstallCitrixWorkspace={handleInstallCitrixWorkspace}
+                          onNotify={notify}
+                        />
+                      ) : tab.kind === 'ai-agent' && tab.agentState ? (
                         <AiAgentTabView
                           tabId={tab.tabId}
                           agentState={tab.agentState}
@@ -2934,13 +3410,19 @@ export default function App() {
                         <ResizableSplitPanes
                           tabId={tab.tabId}
                           layout={tab.layout}
-                          items={tab.panes.map((pane) => {
+                          items={tab.panes.map((pane, paneIdx) => {
                             const paneSession =
                               pane.sessionId === CMD_INSTALLER_SESSION.id
                                 ? CMD_INSTALLER_SESSION
                                 : sessions.find((s) => s.id === pane.sessionId) || sessions[0];
                             const resolved = resolveSessionSettings(paneSession, folders);
-                            const themeSpec = TERMINAL_THEMES[resolved.colorScheme];
+                            const themeSpec = resolveTerminalTheme(
+                              resolved.colorScheme,
+                              customThemes
+                            );
+                            const bastionSession = resolved.bastionSessionId
+                              ? sessions.find((s) => s.id === resolved.bastionSessionId) || null
+                              : null;
                             const autoTunnel = resolved.autoTunnelId
                               ? tunnels.find((t) => t.id === resolved.autoTunnelId) || null
                               : null;
@@ -2950,8 +3432,23 @@ export default function App() {
                                 <TerminalPaneView
                                   pane={pane}
                                   session={paneSession}
+                                  bastionSession={bastionSession}
+                                  bastionSourceLabel={
+                                    bastionSession
+                                      ? formatSourceLabel(resolved.bastionSource)
+                                      : undefined
+                                  }
                                   themeSpec={themeSpec}
+                                  accentColor={resolved.accentColor || DEFAULT_SESSION_ACCENT}
+                                  joinedToTab={
+                                    isTerminalJoinedToTab &&
+                                    paneIdx < (tab.layout === 'split-horizontal' ? 1 : 2)
+                                  }
                                   themeSourceLabel={formatSourceLabel(resolved.colorSchemeSource)}
+                                  fontFamily={appSettings.terminalFontFamily}
+                                  fontSize={appSettings.terminalFontSize}
+                                  lineHeight={appSettings.terminalLineHeight}
+                                  proxyEnv={effectiveProxyEnv}
                                   autoTunnel={autoTunnel}
                                   autoTunnelSourceLabel={
                                     autoTunnel
@@ -3085,7 +3582,9 @@ export default function App() {
         open={sessionModalOpen}
         editingSession={editingSession}
         folders={folders}
+        sessions={sessions}
         tunnels={tunnels}
+        customThemes={customThemes}
         defaultFolderId={defaultSessionFolderId}
         onClose={() => {
           setSessionModalOpen(false);
@@ -3100,11 +3599,38 @@ export default function App() {
         editingFolder={folderModalState.editingFolder}
         defaultParentId={folderModalState.defaultParentId}
         folders={folders}
+        sessions={sessions}
         tunnels={tunnels}
+        customThemes={customThemes}
         onClose={() =>
           setFolderModalState((prev) => ({ ...prev, open: false, editingFolder: null }))
         }
         onSave={handleSaveFolder}
+      />
+
+      <SettingsModal
+        open={settingsModalOpen}
+        settings={appSettings}
+        systemProxy={systemProxy}
+        customThemes={customThemes}
+        onClose={() => setSettingsModalOpen(false)}
+        onChangeSettings={(patch) =>
+          setAppSettings((prev) => ({ ...prev, ...patch }))
+        }
+        onRefreshSystemProxy={refreshSystemProxy}
+        onSaveCustomTheme={(theme) => {
+          setCustomThemes((prev) => {
+            const exists = prev.some((t) => t.id === theme.id);
+            return exists
+              ? prev.map((t) => (t.id === theme.id ? theme : t))
+              : [...prev, theme];
+          });
+          notify(`Schema colori '${theme.name}' salvato.`);
+        }}
+        onDeleteCustomTheme={(id) => {
+          setCustomThemes((prev) => prev.filter((t) => t.id !== id));
+          notify('Schema colori personalizzato eliminato.');
+        }}
       />
 
       <SftpEditorModal
@@ -3115,12 +3641,35 @@ export default function App() {
 
       <TunnelModal
         open={tunnelModalOpen}
+        editingTunnel={editingTunnel}
         sshSessions={sessions.filter((s) => s.protocol === 'ssh')}
         citrixRdshMode={envProfile.citrixRdshMode}
-        onClose={() => setTunnelModalOpen(false)}
+        onClose={() => {
+          setTunnelModalOpen(false);
+          setEditingTunnel(null);
+        }}
         onSave={(tunnel) => {
-          setTunnels((prev) => [tunnel, ...prev]);
-          notify(`Tunnel '${tunnel.name}' creato e attivato.`);
+          const isEditing = Boolean(editingTunnel);
+          setTunnels((prev) => {
+            const exists = prev.some((t) => t.id === tunnel.id);
+            return exists
+              ? prev.map((t) => (t.id === tunnel.id ? tunnel : t))
+              : [tunnel, ...prev];
+          });
+          if (isEditing && tunnel.active && isTauriRuntime()) {
+            tauriBridge
+              .stopTunnel(tunnel.id)
+              .catch(() => {})
+              .finally(() => {
+                startNativeTunnel(tunnel, 'Riavviato');
+              });
+          }
+          notify(
+            isEditing
+              ? `Tunnel '${tunnel.name}' aggiornato.`
+              : `Tunnel '${tunnel.name}' salvato${tunnel.autoStart ? ' (autostart attivo)' : ''}.`
+          );
+          setEditingTunnel(null);
         }}
       />
 
@@ -3194,8 +3743,22 @@ export default function App() {
                 <span>Rinomina scheda</span>
               </button>
 
-              {!isAiMenuTab && (
+              {!isAiMenuTab && menuTab.kind !== 'citrix-ica' && (
                 <>
+                  {menuPane && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        handleReconnectPane(menuTab.tabId, menuPane.paneId);
+                        setTabContextMenu(null);
+                      }}
+                      className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#253045] cursor-pointer"
+                    >
+                      <RotateCw className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
+                      <span>Riconnetti sessione</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     role="menuitem"
@@ -3466,7 +4029,19 @@ export default function App() {
                     )}
                   </div>
 
-                  <div className="border-t border-[#263044] p-1">
+                  <div className="border-t border-[#263044] p-1 space-y-0.5">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setNewTabMenu(null);
+                        handleOpenCitrixTab();
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left text-[#7DD3FC] hover:bg-[#222C40] font-medium cursor-pointer"
+                    >
+                      <Monitor className="w-3.5 h-3.5 shrink-0" />
+                      <span>Apri sessione Citrix (.ica)...</span>
+                    </button>
                     <button
                       type="button"
                       role="menuitem"
@@ -3599,6 +4174,100 @@ export default function App() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* TUNNEL PASSWORD PROMPT MODAL (per tunnel ad-hoc su sessioni password-prompt) */}
+      {tunnelPasswordPrompt && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          onClick={() => setTunnelPasswordPrompt(null)}
+        >
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const prompt = tunnelPasswordPrompt;
+              setTunnelPasswordPrompt(null);
+              startNativeTunnel(prompt.tunnel, prompt.sourceNote, {
+                password: prompt.needsTargetPassword ? prompt.targetPassword : undefined,
+                bastionPassword: prompt.needsBastionPassword
+                  ? prompt.bastionPassword
+                  : undefined,
+              });
+            }}
+            className="w-full max-w-md bg-[#161C28] border border-[#323E55] rounded-md shadow-2xl overflow-hidden text-xs text-[#E6EDF3]"
+          >
+            <div className="flex items-center justify-between px-4 py-3 bg-[#121722] border-b border-[#263044]">
+              <h3 className="text-sm font-semibold text-white">
+                Autenticazione Tunnel · {tunnelPasswordPrompt.tunnel.name}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setTunnelPasswordPrompt(null)}
+                className="p-1 text-[#8B98AD] hover:text-white rounded cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="p-4 space-y-3">
+              {tunnelPasswordPrompt.needsBastionPassword && (
+                <label className="block space-y-1.5">
+                  <span className="text-[#9AA7BC] font-medium">
+                    Password Bastion ({tunnelPasswordPrompt.bastionLabel})
+                  </span>
+                  <input
+                    type="password"
+                    required
+                    autoFocus
+                    value={tunnelPasswordPrompt.bastionPassword}
+                    onChange={(e) =>
+                      setTunnelPasswordPrompt((prev) =>
+                        prev ? { ...prev, bastionPassword: e.target.value } : null
+                      )
+                    }
+                    className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+                  />
+                </label>
+              )}
+              {tunnelPasswordPrompt.needsTargetPassword && (
+                <label className="block space-y-1.5">
+                  <span className="text-[#9AA7BC] font-medium">
+                    Password SSH ({tunnelPasswordPrompt.targetLabel})
+                  </span>
+                  <input
+                    type="password"
+                    required
+                    autoFocus={!tunnelPasswordPrompt.needsBastionPassword}
+                    value={tunnelPasswordPrompt.targetPassword}
+                    onChange={(e) =>
+                      setTunnelPasswordPrompt((prev) =>
+                        prev ? { ...prev, targetPassword: e.target.value } : null
+                      )
+                    }
+                    className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+                  />
+                </label>
+              )}
+            </div>
+            <div className="flex items-center justify-end gap-2 px-4 py-3 bg-[#121722] border-t border-[#263044]">
+              <button
+                type="button"
+                onClick={() => setTunnelPasswordPrompt(null)}
+                className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#252E40] border border-[#2C3547] text-[#E6EDF3] rounded cursor-pointer"
+              >
+                Annulla
+              </button>
+              <button
+                type="submit"
+                className="px-3.5 py-1.5 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold rounded cursor-pointer"
+              >
+                Avvia tunnel
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

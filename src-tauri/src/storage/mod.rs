@@ -22,7 +22,12 @@ pub struct StoredFolder {
     pub name: String,
     pub parent_id: Option<String>,
     pub color_scheme: Option<String>,
+    #[serde(default)]
     pub auto_tunnel_id: Option<String>,
+    #[serde(default)]
+    pub bastion_session_id: Option<String>,
+    #[serde(default)]
+    pub accent_color: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -42,7 +47,12 @@ pub struct StoredSession {
     pub true_color: bool,
     pub osc52_clipboard: bool,
     pub color_scheme: Option<String>,
+    #[serde(default)]
     pub auto_tunnel_id: Option<String>,
+    #[serde(default)]
+    pub bastion_session_id: Option<String>,
+    #[serde(default)]
+    pub accent_color: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -56,6 +66,8 @@ pub struct StoredTunnel {
     pub local_port: u16,
     pub remote_host: String,
     pub remote_port: u16,
+    #[serde(default)]
+    pub auto_start: bool,
     #[serde(default)]
     pub active: bool,
     #[serde(default)]
@@ -132,7 +144,8 @@ impl StorageManager {
                 name TEXT NOT NULL,
                 parent_id TEXT REFERENCES folders(id) ON DELETE CASCADE,
                 color_scheme TEXT,
-                auto_tunnel_id TEXT
+                auto_tunnel_id TEXT,
+                bastion_session_id TEXT
             );
 
             CREATE TABLE IF NOT EXISTS sessions (
@@ -150,7 +163,8 @@ impl StorageManager {
                 true_color INTEGER NOT NULL DEFAULT 1,
                 osc52_clipboard INTEGER NOT NULL DEFAULT 1,
                 color_scheme TEXT,
-                auto_tunnel_id TEXT
+                auto_tunnel_id TEXT,
+                bastion_session_id TEXT
             );
 
             CREATE TABLE IF NOT EXISTS tunnels (
@@ -160,7 +174,8 @@ impl StorageManager {
                 tunnel_type TEXT NOT NULL,
                 local_port INTEGER NOT NULL,
                 remote_host TEXT NOT NULL,
-                remote_port INTEGER NOT NULL
+                remote_port INTEGER NOT NULL,
+                auto_start INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE TABLE IF NOT EXISTS macros (
@@ -172,6 +187,16 @@ impl StorageManager {
             );
             "#,
         )?;
+
+        // Migrazioni idempotenti per database esistenti creati con versioni precedenti
+        let _ = conn.execute("ALTER TABLE folders ADD COLUMN bastion_session_id TEXT", []);
+        let _ = conn.execute("ALTER TABLE sessions ADD COLUMN bastion_session_id TEXT", []);
+        let _ = conn.execute("ALTER TABLE folders ADD COLUMN accent_color TEXT", []);
+        let _ = conn.execute("ALTER TABLE sessions ADD COLUMN accent_color TEXT", []);
+        let _ = conn.execute(
+            "ALTER TABLE tunnels ADD COLUMN auto_start INTEGER NOT NULL DEFAULT 0",
+            [],
+        );
 
         Ok(Self {
             conn: Arc::new(Mutex::new(conn)),
@@ -193,7 +218,7 @@ impl StorageManager {
         let mut folders = Vec::new();
         {
             let mut stmt = guard.prepare(
-                "SELECT id, name, parent_id, color_scheme, auto_tunnel_id FROM folders",
+                "SELECT id, name, parent_id, color_scheme, auto_tunnel_id, bastion_session_id, accent_color FROM folders",
             )?;
             let rows = stmt.query_map([], |row| {
                 Ok(StoredFolder {
@@ -202,6 +227,8 @@ impl StorageManager {
                     parent_id: row.get(2)?,
                     color_scheme: row.get(3)?,
                     auto_tunnel_id: row.get(4)?,
+                    bastion_session_id: row.get(5)?,
+                    accent_color: row.get(6)?,
                 })
             })?;
             for r in rows {
@@ -212,7 +239,7 @@ impl StorageManager {
         let mut sessions = Vec::new();
         {
             let mut stmt = guard.prepare(
-                "SELECT id, name, folder_id, protocol, host, port, username, auth_method, key_path, default_path, term_type, true_color, osc52_clipboard, color_scheme, auto_tunnel_id FROM sessions",
+                "SELECT id, name, folder_id, protocol, host, port, username, auth_method, key_path, default_path, term_type, true_color, osc52_clipboard, color_scheme, auto_tunnel_id, bastion_session_id, accent_color FROM sessions",
             )?;
             let rows = stmt.query_map([], |row| {
                 Ok(StoredSession {
@@ -231,6 +258,8 @@ impl StorageManager {
                     osc52_clipboard: row.get::<_, i64>(12)? != 0,
                     color_scheme: row.get(13)?,
                     auto_tunnel_id: row.get(14)?,
+                    bastion_session_id: row.get(15)?,
+                    accent_color: row.get(16)?,
                 })
             })?;
             for r in rows {
@@ -241,7 +270,7 @@ impl StorageManager {
         let mut tunnels = Vec::new();
         {
             let mut stmt = guard.prepare(
-                "SELECT id, name, session_id, tunnel_type, local_port, remote_host, remote_port FROM tunnels",
+                "SELECT id, name, session_id, tunnel_type, local_port, remote_host, remote_port, auto_start FROM tunnels",
             )?;
             let rows = stmt.query_map([], |row| {
                 Ok(StoredTunnel {
@@ -252,6 +281,7 @@ impl StorageManager {
                     local_port: row.get::<_, i64>(4)? as u16,
                     remote_host: row.get(5)?,
                     remote_port: row.get::<_, i64>(6)? as u16,
+                    auto_start: row.get::<_, i64>(7).unwrap_or(0) != 0,
                     active: false,
                     ephemeral_port: None,
                     transferred_kb: 0,
@@ -312,8 +342,8 @@ impl StorageManager {
         // per evitare errori di ordinamento FK su alberi gerarchici arbitrari.
         for f in &snapshot.folders {
             tx.execute(
-                "INSERT INTO folders (id, name, parent_id, color_scheme, auto_tunnel_id) VALUES (?1, ?2, NULL, ?3, ?4)",
-                params![f.id, f.name, f.color_scheme, f.auto_tunnel_id],
+                "INSERT INTO folders (id, name, parent_id, color_scheme, auto_tunnel_id, bastion_session_id, accent_color) VALUES (?1, ?2, NULL, ?3, ?4, ?5, ?6)",
+                params![f.id, f.name, f.color_scheme, f.auto_tunnel_id, f.bastion_session_id, f.accent_color],
             )?;
         }
         for f in &snapshot.folders {
@@ -327,8 +357,8 @@ impl StorageManager {
 
         for s in &snapshot.sessions {
             tx.execute(
-                "INSERT INTO sessions (id, name, folder_id, protocol, host, port, username, auth_method, key_path, default_path, term_type, true_color, osc52_clipboard, color_scheme, auto_tunnel_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                "INSERT INTO sessions (id, name, folder_id, protocol, host, port, username, auth_method, key_path, default_path, term_type, true_color, osc52_clipboard, color_scheme, auto_tunnel_id, bastion_session_id, accent_color)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
                 params![
                     s.id,
                     s.name,
@@ -345,14 +375,16 @@ impl StorageManager {
                     if s.osc52_clipboard { 1i64 } else { 0i64 },
                     s.color_scheme,
                     s.auto_tunnel_id,
+                    s.bastion_session_id,
+                    s.accent_color,
                 ],
             )?;
         }
 
         for t in &snapshot.tunnels {
             tx.execute(
-                "INSERT INTO tunnels (id, name, session_id, tunnel_type, local_port, remote_host, remote_port)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO tunnels (id, name, session_id, tunnel_type, local_port, remote_host, remote_port, auto_start)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     t.id,
                     t.name,
@@ -361,6 +393,7 @@ impl StorageManager {
                     t.local_port as i64,
                     t.remote_host,
                     t.remote_port as i64,
+                    if t.auto_start { 1i64 } else { 0i64 },
                 ],
             )?;
         }

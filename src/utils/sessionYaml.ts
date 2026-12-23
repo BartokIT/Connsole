@@ -12,6 +12,7 @@ import { flattenFoldersInOrder, getFolderPath } from './folderTree';
 const VALID_PROTOCOLS: ProtocolType[] = ['ssh', 'powershell', 'wsl', 'cmd'];
 const VALID_AUTH: AuthMethod[] = [
   'ssh-key',
+  'password-prompt',
   'credential-manager',
   'portable-vault',
   'agent',
@@ -25,6 +26,8 @@ interface YamlFolderEntry {
   path?: string;
   colorScheme?: TerminalColorSchemeId | null;
   autoTunnelId?: string | null;
+  bastionSessionId?: string | null;
+  accentColor?: string | null;
 }
 
 interface YamlSessionEntry {
@@ -44,6 +47,8 @@ interface YamlSessionEntry {
   osc52Clipboard?: boolean;
   colorScheme?: TerminalColorSchemeId | null;
   autoTunnelId?: string | null;
+  bastionSessionId?: string | null;
+  accentColor?: string | null;
 }
 
 interface YamlDocument {
@@ -73,7 +78,10 @@ export function exportSessionsToYaml(
         parentId: original.parentId,
         path: opt.fullPath,
         ...(original.colorScheme ? { colorScheme: original.colorScheme } : {}),
-        ...(original.autoTunnelId ? { autoTunnelId: original.autoTunnelId } : {}),
+        ...(original.bastionSessionId
+          ? { bastionSessionId: original.bastionSessionId }
+          : {}),
+        ...(original.accentColor ? { accentColor: original.accentColor } : {}),
       };
     }),
     sessions: sessions.map((s) => ({
@@ -92,7 +100,8 @@ export function exportSessionsToYaml(
       trueColor: s.trueColor,
       osc52Clipboard: s.osc52Clipboard,
       ...(s.colorScheme ? { colorScheme: s.colorScheme } : {}),
-      ...(s.autoTunnelId ? { autoTunnelId: s.autoTunnelId } : {}),
+      ...(s.bastionSessionId ? { bastionSessionId: s.bastionSessionId } : {}),
+      ...(s.accentColor ? { accentColor: s.accentColor } : {}),
     })),
   };
 
@@ -210,16 +219,25 @@ export function parseSessionsYaml(rawText: string): ParseYamlResult {
 
     const rawColor =
       typeof entry.colorScheme === 'string' ? entry.colorScheme.trim() : '';
-    const colorScheme = VALID_THEMES.includes(rawColor as TerminalColorSchemeId)
-      ? (rawColor as TerminalColorSchemeId)
-      : null;
+    const colorScheme =
+      rawColor && (VALID_THEMES.includes(rawColor as TerminalColorSchemeId) || rawColor.startsWith('custom-'))
+        ? (rawColor as TerminalColorSchemeId)
+        : null;
     const autoTunnelId =
       typeof entry.autoTunnelId === 'string' && entry.autoTunnelId.trim()
         ? entry.autoTunnelId.trim()
         : null;
+    const bastionSessionId =
+      typeof entry.bastionSessionId === 'string' && entry.bastionSessionId.trim()
+        ? entry.bastionSessionId.trim()
+        : null;
+    const accentColor =
+      typeof entry.accentColor === 'string' && entry.accentColor.trim()
+        ? entry.accentColor.trim()
+        : null;
 
     if (!folderIds.has(id)) {
-      folders.push({ id, name, parentId, colorScheme, autoTunnelId });
+      folders.push({ id, name, parentId, colorScheme, autoTunnelId, bastionSessionId, accentColor });
       folderIds.add(id);
     }
   }
@@ -312,12 +330,21 @@ export function parseSessionsYaml(rawText: string): ParseYamlResult {
         typeof entry.osc52Clipboard === 'boolean' ? entry.osc52Clipboard : true,
       colorScheme:
         typeof entry.colorScheme === 'string' &&
-        VALID_THEMES.includes(entry.colorScheme.trim() as TerminalColorSchemeId)
+        (VALID_THEMES.includes(entry.colorScheme.trim() as TerminalColorSchemeId) ||
+          entry.colorScheme.trim().startsWith('custom-'))
           ? (entry.colorScheme.trim() as TerminalColorSchemeId)
           : null,
       autoTunnelId:
         typeof entry.autoTunnelId === 'string' && entry.autoTunnelId.trim()
           ? entry.autoTunnelId.trim()
+          : null,
+      bastionSessionId:
+        typeof entry.bastionSessionId === 'string' && entry.bastionSessionId.trim()
+          ? entry.bastionSessionId.trim()
+          : null,
+      accentColor:
+        typeof entry.accentColor === 'string' && entry.accentColor.trim()
+          ? entry.accentColor.trim()
           : null,
     });
   }
@@ -369,6 +396,8 @@ export function mergeImportedData(
         parentId: mappedParentId,
         colorScheme: orig.colorScheme ?? null,
         autoTunnelId: orig.autoTunnelId ?? null,
+        bastionSessionId: orig.bastionSessionId ?? null,
+        accentColor: orig.accentColor ?? null,
       };
       nextFolders.push(created);
       pathToFolderId.set(key, newId);

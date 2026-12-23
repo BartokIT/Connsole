@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use russh::client;
 use russh::{Channel as RusshChannel, ChannelMsg};
 use russh_keys::key::PrivateKeyWithHashAlg;
-use russh_keys::known_hosts::{check_known_hosts, learn_known_hosts};
+use russh_keys::known_hosts::{check_known_hosts_path, learn_known_hosts_path};
 use russh_keys::{load_secret_key, HashAlg, PublicKey};
 use russh_sftp::client::SftpSession;
 use serde::{Deserialize, Serialize};
@@ -13,9 +13,11 @@ use std::collections::HashMap;
 use std::fs;
 use std::net::{Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 use tauri::ipc::Channel;
+use tauri::{AppHandle, Emitter};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot, Mutex};
@@ -26,12 +28,28 @@ const SFTP_MAX_EDITOR_BYTES: usize = 4 * 1024 * 1024; // 4 MiB cap for inline te
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct BastionHopPayload {
+    pub session_id: String,
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    /// "ssh-key" | "credential-manager" | "portable-vault" | "agent" | "password-prompt"
+    pub auth_method: String,
+    pub key_path: Option<String>,
+    #[serde(default)]
+    pub password: Option<String>,
+    #[serde(default)]
+    pub passphrase: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SshOpenPayload {
     pub session_id: String,
     pub host: String,
     pub port: u16,
     pub username: String,
-    /// "ssh-key" | "credential-manager" | "portable-vault" | "agent"
+    /// "ssh-key" | "credential-manager" | "portable-vault" | "agent" | "password-prompt"
     pub auth_method: String,
     pub key_path: Option<String>,
     pub term_type: String,
@@ -39,11 +57,15 @@ pub struct SshOpenPayload {
     pub rows: u16,
     pub auto_tunnel_id: Option<String>,
     #[serde(default)]
+    pub bastion: Option<BastionHopPayload>,
+    #[serde(default)]
     pub password: Option<String>,
     #[serde(default)]
     pub passphrase: Option<String>,
     #[serde(default = "default_true")]
     pub true_color: bool,
+    #[serde(default)]
+    pub accept_changed_host_key: bool,
 }
 
 fn default_true() -> bool {
@@ -79,6 +101,25 @@ pub struct SftpTransferProgress {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct TunnelSshTarget {
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    /// "ssh-key" | "credential-manager" | "portable-vault" | "agent" | "password-prompt"
+    pub auth_method: String,
+    pub key_path: Option<String>,
+    #[serde(default)]
+    pub password: Option<String>,
+    #[serde(default)]
+    pub passphrase: Option<String>,
+    #[serde(default)]
+    pub bastion: Option<BastionHopPayload>,
+    #[serde(default)]
+    pub accept_changed_host_key: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct TunnelSpec {
     pub id: String,
     pub session_id: String,
@@ -89,6 +130,9 @@ pub struct TunnelSpec {
     pub remote_port: u16,
     /// Se true (es. Citrix RDSH multi-utente), passa alla porta effimera (127.0.0.1:0) in caso di EADDRINUSE
     pub allow_ephemeral_fallback: bool,
+    /// Se presente, apre una connessione SSH dedicata ad-hoc (`ssh -N`) senza richiedere una scheda terminale aperta
+    #[serde(default)]
+    pub ssh_target: Option<TunnelSshTarget>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -97,10 +141,28 @@ pub struct ActiveTunnelInfo {
     pub id: String,
     pub bound_local_port: u16,
     pub used_ephemeral_fallback: bool,
+    pub dedicated_ssh: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActiveTunnelStatus {
+    pub id: String,
+    pub alive: bool,
+    pub bound_local_port: u16,
+    pub used_ephemeral_fallback: bool,
+    pub active_connections: usize,
+    pub transferred_kb: u64,
+    pub dedicated_ssh: bool,
 }
 
 struct ActiveTunnelRuntime {
     info: ActiveTunnelInfo,
+    handle: Arc<Mutex<client::Handle<ConnsoleSshHandler>>>,
+    _bastion_handle: Option<Arc<Mutex<client::Handle<ConnsoleSshHandler>>>>,
+    dedicated_ssh: bool,
+    active_connections: Arc<AtomicUsize>,
+    bytes_transferred: Arc<AtomicU64>,
     shutdown_tx: Option<oneshot::Sender<()>>,
     remote_cleanup: Option<(
         Arc<Mutex<client::Handle<ConnsoleSshHandler>>>,
@@ -120,6 +182,7 @@ enum SshChannelCommand {
 pub struct ConnsoleSshHandler {
     host: String,
     port: u16,
+    accept_changed_host_key: bool,
     host_key_notice: Arc<StdMutex<Option<String>>>,
     mitm_error: Arc<StdMutex<Option<String>>>,
     remote_forwards: Arc<Mutex<HashMap<u32, u16>>>,
@@ -129,6 +192,7 @@ impl ConnsoleSshHandler {
     fn new(
         host: String,
         port: u16,
+        accept_changed_host_key: bool,
         host_key_notice: Arc<StdMutex<Option<String>>>,
         mitm_error: Arc<StdMutex<Option<String>>>,
         remote_forwards: Arc<Mutex<HashMap<u32, u16>>>,
@@ -136,11 +200,57 @@ impl ConnsoleSshHandler {
         Self {
             host,
             port,
+            accept_changed_host_key,
             host_key_notice,
             mitm_error,
             remote_forwards,
         }
     }
+}
+
+fn connsole_known_hosts_path() -> PathBuf {
+    if let Some(home) = dirs::home_dir() {
+        home.join(".ssh").join("known_hosts")
+    } else {
+        std::env::temp_dir().join("connsole_known_hosts")
+    }
+}
+
+fn remove_known_hosts_entry(path: &PathBuf, host: &str, port: u16, conflict_line: usize) -> Result<()> {
+    if !path.is_file() {
+        return Ok(());
+    }
+    let content = fs::read_to_string(path)?;
+    let bracketed = format!("[{}]:{}", host, port);
+    let kept: Vec<&str> = content
+        .lines()
+        .enumerate()
+        .filter(|(idx, line)| {
+            let line_no = idx + 1;
+            if line_no == conflict_line {
+                return false;
+            }
+            let first_field = line.split_whitespace().next().unwrap_or("");
+            if first_field.is_empty() || first_field.starts_with('#') {
+                return true;
+            }
+            let matches_host = first_field.split(',').any(|token| {
+                if port == 22 {
+                    token == host || token == bracketed
+                } else {
+                    token == bracketed
+                }
+            });
+            !matches_host
+        })
+        .map(|(_, line)| line)
+        .collect();
+    let mut updated = kept.join("\n");
+    if !updated.is_empty() {
+        updated.push('\n');
+    }
+    fs::write(path, updated)?;
+    Ok(())
 }
 
 #[async_trait]
@@ -151,14 +261,16 @@ impl client::Handler for ConnsoleSshHandler {
         &mut self,
         server_public_key: &PublicKey,
     ) -> Result<bool, Self::Error> {
-        if let Some(home) = dirs::home_dir() {
-            let _ = fs::create_dir_all(home.join(".ssh"));
+        let kh_path = connsole_known_hosts_path();
+        if let Some(parent) = kh_path.parent() {
+            let _ = fs::create_dir_all(parent);
         }
 
-        match check_known_hosts(&self.host, self.port, server_public_key) {
+        match check_known_hosts_path(&self.host, self.port, server_public_key, &kh_path) {
             Ok(true) => Ok(true),
             Ok(false) => {
-                let learn_res = learn_known_hosts(&self.host, self.port, server_public_key);
+                let learn_res =
+                    learn_known_hosts_path(&self.host, self.port, server_public_key, &kh_path);
                 let msg = match learn_res {
                     Ok(()) => format!(
                         "[connsole-ssh] TOFU: nuova host key per {}:{} salvata in ~/.ssh/known_hosts (fingerprint {}).",
@@ -177,17 +289,57 @@ impl client::Handler for ConnsoleSshHandler {
                 Ok(true)
             }
             Err(russh_keys::Error::KeyChanged { line }) => {
-                let alert = format!(
-                    "ALERT MITM: la host key di {}:{} NON corrisponde a quella salvata in ~/.ssh/known_hosts (riga {}). Connessione interrotta per sicurezza.",
-                    self.host, self.port, line
-                );
-                if let Ok(mut guard) = self.mitm_error.lock() {
-                    *guard = Some(alert);
+                let fp = server_public_key.fingerprint(HashAlg::Sha256);
+                if self.accept_changed_host_key {
+                    let mut conflict_line = line;
+                    for _ in 0..32 {
+                        let _ = remove_known_hosts_entry(
+                            &kh_path,
+                            &self.host,
+                            self.port,
+                            conflict_line,
+                        );
+                        match check_known_hosts_path(
+                            &self.host,
+                            self.port,
+                            server_public_key,
+                            &kh_path,
+                        ) {
+                            Err(russh_keys::Error::KeyChanged { line: next_line }) => {
+                                conflict_line = next_line;
+                            }
+                            _ => break,
+                        }
+                    }
+                    let learn_res =
+                        learn_known_hosts_path(&self.host, self.port, server_public_key, &kh_path);
+                    let msg = match learn_res {
+                        Ok(()) => format!(
+                            "[connsole-ssh] Nuova chiave host per {}:{} accettata e aggiornata in ~/.ssh/known_hosts (fingerprint {}).",
+                            self.host, self.port, fp
+                        ),
+                        Err(err) => format!(
+                            "[connsole-ssh] Nuova chiave host per {}:{} accettata (impossibile aggiornare known_hosts: {}).",
+                            self.host, self.port, err
+                        ),
+                    };
+                    if let Ok(mut guard) = self.host_key_notice.lock() {
+                        *guard = Some(msg);
+                    }
+                    Ok(true)
+                } else {
+                    let alert = format!(
+                        "HOST_KEY_CHANGED|{}|{}|{}|{}",
+                        self.host, self.port, line, fp
+                    );
+                    if let Ok(mut guard) = self.mitm_error.lock() {
+                        *guard = Some(alert);
+                    }
+                    Ok(false)
                 }
-                Ok(false)
             }
             Err(err) => {
-                let _ = learn_known_hosts(&self.host, self.port, server_public_key);
+                let _ = learn_known_hosts_path(&self.host, self.port, server_public_key, &kh_path);
                 if let Ok(mut guard) = self.host_key_notice.lock() {
                     *guard = Some(format!(
                         "[connsole-ssh] TOFU: host key per {}:{} registrata (dettaglio lettura: {}).",
@@ -234,6 +386,7 @@ struct ManagedSshConnection {
     port: u16,
     username: String,
     handle: Arc<Mutex<client::Handle<ConnsoleSshHandler>>>,
+    _bastion_handle: Option<Arc<Mutex<client::Handle<ConnsoleSshHandler>>>>,
     cmd_tx: mpsc::UnboundedSender<SshChannelCommand>,
     sftp: Arc<Mutex<Option<Arc<SftpSession>>>>,
     remote_forwards: Arc<Mutex<HashMap<u32, u16>>>,
@@ -271,6 +424,7 @@ impl SshManager {
         &self,
         payload: SshOpenPayload,
         on_data: Channel<Vec<u8>>,
+        app_handle: Option<AppHandle>,
     ) -> Result<SshOpenResponse> {
         let host = payload.host.trim().to_string();
         if host.is_empty() {
@@ -295,26 +449,124 @@ impl SshManager {
         let handler = ConnsoleSshHandler::new(
             host.clone(),
             port,
+            payload.accept_changed_host_key,
             Arc::clone(&host_key_notice),
             Arc::clone(&mitm_error),
             Arc::clone(&remote_forwards),
         );
 
-        let mut handle = match client::connect(config, (host.as_str(), port), handler).await {
-            Ok(h) => h,
-            Err(err) => {
-                if let Ok(mut mitm) = mitm_error.lock() {
-                    if let Some(alert) = mitm.take() {
-                        return Err(anyhow!(alert));
-                    }
-                }
-                return Err(anyhow!(
-                    "Connessione TCP/SSH verso {}:{} fallita: {}",
-                    host,
-                    port,
-                    err
-                ));
+        let (mut handle, bastion_handle_opt) = if let Some(ref bastion) = payload.bastion {
+            let b_host = bastion.host.trim().to_string();
+            if b_host.is_empty() {
+                return Err(anyhow!("Host Bastion SSH non specificato."));
             }
+            let b_port = if bastion.port == 0 { 22 } else { bastion.port };
+            let b_user = bastion.username.trim().to_string();
+            if b_user.is_empty() {
+                return Err(anyhow!("Username Bastion SSH non specificato."));
+            }
+
+            let b_notice = Arc::new(StdMutex::new(None));
+            let b_mitm = Arc::new(StdMutex::new(None));
+            let b_handler = ConnsoleSshHandler::new(
+                b_host.clone(),
+                b_port,
+                payload.accept_changed_host_key,
+                Arc::clone(&b_notice),
+                Arc::clone(&b_mitm),
+                Arc::new(Mutex::new(HashMap::new())),
+            );
+
+            let mut b_handle =
+                match client::connect(Arc::clone(&config), (b_host.as_str(), b_port), b_handler)
+                    .await
+                {
+                    Ok(h) => h,
+                    Err(err) => {
+                        if let Ok(mut mitm) = b_mitm.lock() {
+                            if let Some(alert) = mitm.take() {
+                                return Err(anyhow!("Bastion: {}", alert));
+                            }
+                        }
+                        return Err(anyhow!(
+                            "Connessione TCP/SSH al Bastion {}:{} fallita: {}",
+                            b_host,
+                            b_port,
+                            err
+                        ));
+                    }
+                };
+
+            authenticate_with_credentials(
+                &mut b_handle,
+                &bastion.session_id,
+                &b_host,
+                &b_user,
+                &bastion.auth_method,
+                bastion.key_path.as_deref(),
+                bastion.password.as_deref(),
+                bastion.passphrase.as_deref(),
+                &self.portable_vault,
+            )
+            .await
+            .with_context(|| format!("Autenticazione al Bastion {}@{} fallita", b_user, b_host))?;
+
+            if let Ok(mut notice) = b_notice.lock() {
+                if let Some(msg) = notice.take() {
+                    let _ = on_data.send(format!("\x1b[33m[bastion] {}\x1b[0m\r\n", msg).into_bytes());
+                }
+            }
+
+            let jump_channel = b_handle
+                .channel_open_direct_tcpip(&host, port as u32, "127.0.0.1", 0)
+                .await
+                .with_context(|| {
+                    format!(
+                        "Bastion {}:{} non riesce ad aprire direct-tcpip verso {}:{}",
+                        b_host, b_port, host, port
+                    )
+                })?;
+
+            let target_handle =
+                match client::connect_stream(config, jump_channel.into_stream(), handler).await {
+                    Ok(h) => h,
+                    Err(err) => {
+                        if let Ok(mut mitm) = mitm_error.lock() {
+                            if let Some(alert) = mitm.take() {
+                                return Err(anyhow!(alert));
+                            }
+                        }
+                        return Err(anyhow!(
+                            "Handshake SSH verso {}:{} tramite Bastion {}:{} fallito: {}",
+                            host,
+                            port,
+                            b_host,
+                            b_port,
+                            err
+                        ));
+                    }
+                };
+
+            (target_handle, Some(Arc::new(Mutex::new(b_handle))))
+        } else {
+            let direct_handle = match client::connect(config, (host.as_str(), port), handler).await
+            {
+                Ok(h) => h,
+                Err(err) => {
+                    if let Ok(mut mitm) = mitm_error.lock() {
+                        if let Some(alert) = mitm.take() {
+                            return Err(anyhow!(alert));
+                        }
+                    }
+                    return Err(anyhow!(
+                        "Connessione TCP/SSH verso {}:{} fallita: {}",
+                        host,
+                        port,
+                        err
+                    ));
+                }
+            };
+            (direct_handle, None)
         };
 
         authenticate_session(&mut handle, &payload, &self.portable_vault).await?;
@@ -364,6 +616,7 @@ impl SshManager {
                 port,
                 username: username.clone(),
                 handle: Arc::clone(&shared_handle),
+                _bastion_handle: bastion_handle_opt,
                 cmd_tx,
                 sftp: Arc::new(Mutex::new(None)),
                 remote_forwards,
@@ -381,12 +634,15 @@ impl SshManager {
         let cleanup_id = pty_id.clone();
         let ring_buffers = self.buffers.clone();
         tokio::spawn(async move {
+            let mut user_closed = false;
+            let mut disconnect_reason = "Connessione SSH chiusa dal server remoto o interrotta.".to_string();
             loop {
                 tokio::select! {
                     maybe_cmd = cmd_rx.recv() => {
                         match maybe_cmd {
                             Some(SshChannelCommand::Write(bytes)) => {
                                 if channel.data(&bytes[..]).await.is_err() {
+                                    disconnect_reason = "Errore di scrittura sul canale SSH (connessione caduta).".to_string();
                                     break;
                                 }
                             }
@@ -394,6 +650,7 @@ impl SshManager {
                                 let _ = channel.window_change(cols, rows, 0, 0).await;
                             }
                             Some(SshChannelCommand::Close) | None => {
+                                user_closed = true;
                                 let _ = channel.eof().await;
                                 let _ = channel.close().await;
                                 break;
@@ -405,20 +662,23 @@ impl SshManager {
                             Some(ChannelMsg::Data { data }) => {
                                 ring_buffers.append_output(&cleanup_id, &data);
                                 if on_data.send(data.to_vec()).is_err() {
+                                    user_closed = true;
                                     break;
                                 }
                             }
                             Some(ChannelMsg::ExtendedData { data, .. }) => {
                                 ring_buffers.append_output(&cleanup_id, &data);
                                 if on_data.send(data.to_vec()).is_err() {
+                                    user_closed = true;
                                     break;
                                 }
                             }
                             Some(ChannelMsg::ExitStatus { exit_status }) => {
+                                disconnect_reason = format!("Sessione terminata (exit code {}).", exit_status);
                                 let _ = on_data.send(
                                     format!(
-                                        "\r\n\x1b[90m[connsole-ssh] Sessione terminata (exit code {}).\x1b[0m\r\n",
-                                        exit_status
+                                        "\r\n\x1b[90m[connsole-ssh] {}\x1b[0m\r\n",
+                                        disconnect_reason
                                     )
                                     .into_bytes(),
                                 );
@@ -433,6 +693,17 @@ impl SshManager {
             }
             ring_buffers.unregister(&cleanup_id);
             cleanup_map.lock().await.remove(&cleanup_id);
+            if !user_closed {
+                if let Some(ref app) = app_handle {
+                    let _ = app.emit(
+                        "ssh-disconnected",
+                        serde_json::json!({
+                            "ptyId": cleanup_id,
+                            "reason": disconnect_reason,
+                        }),
+                    );
+                }
+            }
         });
 
         Ok(SshOpenResponse {
@@ -773,21 +1044,204 @@ impl SshManager {
             .map(|c| (Arc::clone(&c.handle), Arc::clone(&c.remote_forwards)))
     }
 
-    pub async fn start_tunnel(&self, spec: TunnelSpec) -> Result<ActiveTunnelInfo> {
-        // Se già attivo con lo stesso ID, ritorna le info esistenti
-        if let Some(existing) = self.active_tunnels.lock().await.get(&spec.id) {
-            return Ok(existing.info.clone());
+    async fn connect_dedicated_tunnel_ssh(
+        &self,
+        session_id: &str,
+        target: &TunnelSshTarget,
+    ) -> Result<(
+        Arc<Mutex<client::Handle<ConnsoleSshHandler>>>,
+        Option<Arc<Mutex<client::Handle<ConnsoleSshHandler>>>>,
+        Arc<Mutex<HashMap<u32, u16>>>,
+    )> {
+        let host = target.host.trim().to_string();
+        if host.is_empty() {
+            return Err(anyhow!("Host SSH del tunnel non specificato."));
+        }
+        let port = if target.port == 0 { 22 } else { target.port };
+        let username = target.username.trim().to_string();
+        if username.is_empty() {
+            return Err(anyhow!("Username SSH del tunnel non specificato."));
         }
 
-        let (handle, remote_forwards) = self
-            .find_handle_for_session(&spec.session_id)
+        // Keepalive attivo ogni 15s (max 3 fallimenti = 45s) per rilevare cadute di rete/VPN
+        let config = Arc::new(client::Config {
+            inactivity_timeout: None,
+            keepalive_interval: Some(Duration::from_secs(15)),
+            keepalive_max: 3,
+            ..Default::default()
+        });
+
+        let host_key_notice = Arc::new(StdMutex::new(None));
+        let mitm_error = Arc::new(StdMutex::new(None));
+        let remote_forwards = Arc::new(Mutex::new(HashMap::new()));
+        let handler = ConnsoleSshHandler::new(
+            host.clone(),
+            port,
+            target.accept_changed_host_key,
+            Arc::clone(&host_key_notice),
+            Arc::clone(&mitm_error),
+            Arc::clone(&remote_forwards),
+        );
+
+        let (mut handle, bastion_handle_opt) = if let Some(ref bastion) = target.bastion {
+            let b_host = bastion.host.trim().to_string();
+            let b_port = if bastion.port == 0 { 22 } else { bastion.port };
+            let b_user = bastion.username.trim().to_string();
+            let b_notice = Arc::new(StdMutex::new(None));
+            let b_mitm = Arc::new(StdMutex::new(None));
+            let b_handler = ConnsoleSshHandler::new(
+                b_host.clone(),
+                b_port,
+                target.accept_changed_host_key,
+                Arc::clone(&b_notice),
+                Arc::clone(&b_mitm),
+                Arc::new(Mutex::new(HashMap::new())),
+            );
+
+            let mut b_handle =
+                match client::connect(Arc::clone(&config), (b_host.as_str(), b_port), b_handler)
+                    .await
+                {
+                    Ok(h) => h,
+                    Err(err) => {
+                        if let Ok(mut mitm) = b_mitm.lock() {
+                            if let Some(alert) = mitm.take() {
+                                return Err(anyhow!("Bastion: {}", alert));
+                            }
+                        }
+                        return Err(anyhow!(
+                            "Connessione al Bastion {}:{} per il tunnel fallita: {}",
+                            b_host,
+                            b_port,
+                            err
+                        ));
+                    }
+                };
+
+            authenticate_with_credentials(
+                &mut b_handle,
+                &bastion.session_id,
+                &b_host,
+                &b_user,
+                &bastion.auth_method,
+                bastion.key_path.as_deref(),
+                bastion.password.as_deref(),
+                bastion.passphrase.as_deref(),
+                &self.portable_vault,
+            )
             .await
-            .ok_or_else(|| {
-                anyhow!(
-                    "Nessuna connessione SSH attiva per la sessione '{}'. Apri prima la sessione SSH.",
-                    spec.session_id
-                )
-            })?;
+            .with_context(|| format!("Autenticazione Bastion {}@{} fallita", b_user, b_host))?;
+
+            let jump_channel = b_handle
+                .channel_open_direct_tcpip(&host, port as u32, "127.0.0.1", 0)
+                .await
+                .with_context(|| {
+                    format!(
+                        "Bastion {}:{} non raggiunge {}:{} per il tunnel",
+                        b_host, b_port, host, port
+                    )
+                })?;
+
+            let target_handle =
+                match client::connect_stream(config, jump_channel.into_stream(), handler).await {
+                    Ok(h) => h,
+                    Err(err) => {
+                        if let Ok(mut mitm) = mitm_error.lock() {
+                            if let Some(alert) = mitm.take() {
+                                return Err(anyhow!(alert));
+                            }
+                        }
+                        return Err(anyhow!(
+                            "Handshake SSH verso {}:{} tramite Bastion fallito: {}",
+                            host,
+                            port,
+                            err
+                        ));
+                    }
+                };
+
+            (target_handle, Some(Arc::new(Mutex::new(b_handle))))
+        } else {
+            let direct_handle = match client::connect(config, (host.as_str(), port), handler).await
+            {
+                Ok(h) => h,
+                Err(err) => {
+                    if let Ok(mut mitm) = mitm_error.lock() {
+                        if let Some(alert) = mitm.take() {
+                            return Err(anyhow!(alert));
+                        }
+                    }
+                    return Err(anyhow!(
+                        "Connessione SSH dedicata verso {}:{} fallita: {}",
+                        host,
+                        port,
+                        err
+                    ));
+                }
+            };
+            (direct_handle, None)
+        };
+
+        authenticate_with_credentials(
+            &mut handle,
+            session_id,
+            &host,
+            &username,
+            &target.auth_method,
+            target.key_path.as_deref(),
+            target.password.as_deref(),
+            target.passphrase.as_deref(),
+            &self.portable_vault,
+        )
+        .await?;
+
+        Ok((
+            Arc::new(Mutex::new(handle)),
+            bastion_handle_opt,
+            remote_forwards,
+        ))
+    }
+
+    pub async fn start_tunnel(&self, spec: TunnelSpec) -> Result<ActiveTunnelInfo> {
+        // Se già attivo con lo stesso ID e vivo, ritorna le info esistenti
+        {
+            let mut tunnels_guard = self.active_tunnels.lock().await;
+            if let Some(existing) = tunnels_guard.get(&spec.id) {
+                let closed = existing.handle.lock().await.is_closed();
+                if !closed {
+                    return Ok(existing.info.clone());
+                }
+            }
+            if let Some(mut stale) = tunnels_guard.remove(&spec.id) {
+                if let Some(tx) = stale.shutdown_tx.take() {
+                    let _ = tx.send(());
+                }
+            }
+        }
+
+        // Apre una connessione SSH dedicata ad-hoc (`ssh -N`) se ssh_target è fornito,
+        // così il tunnel funziona anche senza una scheda terminale aperta e sopravvive alla sua chiusura.
+        let (handle, bastion_handle_opt, remote_forwards, dedicated_ssh) =
+            if let Some(ref ssh_target) = spec.ssh_target {
+                let (h, bh, rf) = self
+                    .connect_dedicated_tunnel_ssh(&spec.session_id, ssh_target)
+                    .await?;
+                (h, bh, rf, true)
+            } else {
+                let (h, rf) = self
+                    .find_handle_for_session(&spec.session_id)
+                    .await
+                    .ok_or_else(|| {
+                        anyhow!(
+                            "Nessuna connessione SSH attiva o profilo SSH fornito per la sessione '{}'.",
+                            spec.session_id
+                        )
+                    })?;
+                (h, None, rf, false)
+            };
+
+        let active_connections = Arc::new(AtomicUsize::new(0));
+        let bytes_transferred = Arc::new(AtomicU64::new(0));
 
         match spec.tunnel_type.as_str() {
             "remote" => {
@@ -813,11 +1267,17 @@ impl SshManager {
                     id: spec.id.clone(),
                     bound_local_port: spec.local_port,
                     used_ephemeral_fallback: false,
+                    dedicated_ssh,
                 };
                 self.active_tunnels.lock().await.insert(
                     spec.id,
                     ActiveTunnelRuntime {
                         info: info.clone(),
+                        handle: Arc::clone(&handle),
+                        _bastion_handle: bastion_handle_opt,
+                        dedicated_ssh,
+                        active_connections,
+                        bytes_transferred,
                         shutdown_tx: None,
                         remote_cleanup: Some((handle, remote_port, remote_forwards)),
                     },
@@ -831,6 +1291,8 @@ impl SshManager {
                 let (shutdown_tx, mut shutdown_rx) = oneshot::channel::<()>();
 
                 let tunnel_handle = Arc::clone(&handle);
+                let conns_counter = Arc::clone(&active_connections);
+                let bytes_counter = Arc::clone(&bytes_transferred);
                 tokio::spawn(async move {
                     loop {
                         tokio::select! {
@@ -838,8 +1300,14 @@ impl SshManager {
                             accepted = listener.accept() => {
                                 let Ok((stream, peer)) = accepted else { break };
                                 let h = Arc::clone(&tunnel_handle);
+                                let cc = Arc::clone(&conns_counter);
+                                let bc = Arc::clone(&bytes_counter);
                                 tokio::spawn(async move {
-                                    let _ = handle_socks5_client(stream, peer, h).await;
+                                    cc.fetch_add(1, Ordering::Relaxed);
+                                    if let Ok(bytes) = handle_socks5_client(stream, peer, h).await {
+                                        bc.fetch_add(bytes, Ordering::Relaxed);
+                                    }
+                                    cc.fetch_sub(1, Ordering::Relaxed);
                                 });
                             }
                         }
@@ -850,11 +1318,17 @@ impl SshManager {
                     id: spec.id.clone(),
                     bound_local_port,
                     used_ephemeral_fallback,
+                    dedicated_ssh,
                 };
                 self.active_tunnels.lock().await.insert(
                     spec.id,
                     ActiveTunnelRuntime {
                         info: info.clone(),
+                        handle,
+                        _bastion_handle: bastion_handle_opt,
+                        dedicated_ssh,
+                        active_connections,
+                        bytes_transferred,
                         shutdown_tx: Some(shutdown_tx),
                         remote_cleanup: None,
                     },
@@ -871,6 +1345,8 @@ impl SshManager {
                 let tunnel_handle = Arc::clone(&handle);
                 let remote_host = spec.remote_host.clone();
                 let remote_port = spec.remote_port as u32;
+                let conns_counter = Arc::clone(&active_connections);
+                let bytes_counter = Arc::clone(&bytes_transferred);
 
                 tokio::spawn(async move {
                     loop {
@@ -880,6 +1356,8 @@ impl SshManager {
                                 let Ok((mut inbound, peer)) = accepted else { break };
                                 let h = Arc::clone(&tunnel_handle);
                                 let dst_host = remote_host.clone();
+                                let cc = Arc::clone(&conns_counter);
+                                let bc = Arc::clone(&bytes_counter);
                                 tokio::spawn(async move {
                                     let open_res = h
                                         .lock()
@@ -892,12 +1370,17 @@ impl SshManager {
                                         )
                                         .await;
                                     if let Ok(ch) = open_res {
+                                        cc.fetch_add(1, Ordering::Relaxed);
                                         let mut ssh_stream = ch.into_stream();
-                                        let _ = tokio::io::copy_bidirectional(
+                                        if let Ok((up, down)) = tokio::io::copy_bidirectional(
                                             &mut inbound,
                                             &mut ssh_stream,
                                         )
-                                        .await;
+                                        .await
+                                        {
+                                            bc.fetch_add(up + down, Ordering::Relaxed);
+                                        }
+                                        cc.fetch_sub(1, Ordering::Relaxed);
                                     }
                                 });
                             }
@@ -909,11 +1392,17 @@ impl SshManager {
                     id: spec.id.clone(),
                     bound_local_port,
                     used_ephemeral_fallback,
+                    dedicated_ssh,
                 };
                 self.active_tunnels.lock().await.insert(
                     spec.id,
                     ActiveTunnelRuntime {
                         info: info.clone(),
+                        handle,
+                        _bastion_handle: bastion_handle_opt,
+                        dedicated_ssh,
+                        active_connections,
+                        bytes_transferred,
                         shutdown_tx: Some(shutdown_tx),
                         remote_cleanup: None,
                     },
@@ -921,6 +1410,41 @@ impl SshManager {
                 Ok(info)
             }
         }
+    }
+
+    /// Verifica lo stato reale di tutti i tunnel attivi (controllando `handle.is_closed()` tramite keepalive SSH).
+    /// Se un tunnel è caduto, chiude automaticamente il listener locale e lo rimuove.
+    pub async fn get_tunnels_status(&self) -> Vec<ActiveTunnelStatus> {
+        let mut guard = self.active_tunnels.lock().await;
+        let mut dead_ids = Vec::new();
+        let mut statuses = Vec::with_capacity(guard.len());
+
+        for (id, runtime) in guard.iter() {
+            let is_closed = runtime.handle.lock().await.is_closed();
+            let alive = !is_closed;
+            if !alive {
+                dead_ids.push(id.clone());
+            }
+            statuses.push(ActiveTunnelStatus {
+                id: id.clone(),
+                alive,
+                bound_local_port: runtime.info.bound_local_port,
+                used_ephemeral_fallback: runtime.info.used_ephemeral_fallback,
+                active_connections: runtime.active_connections.load(Ordering::Relaxed),
+                transferred_kb: runtime.bytes_transferred.load(Ordering::Relaxed) / 1024,
+                dedicated_ssh: runtime.dedicated_ssh,
+            });
+        }
+
+        for id in dead_ids {
+            if let Some(mut dead) = guard.remove(&id) {
+                if let Some(tx) = dead.shutdown_tx.take() {
+                    let _ = tx.send(());
+                }
+            }
+        }
+
+        statuses
     }
 
     pub async fn stop_tunnel(&self, tunnel_id: &str) -> Result<()> {
@@ -934,6 +1458,14 @@ impl SshManager {
                     .lock()
                     .await
                     .cancel_tcpip_forward("127.0.0.1", remote_port)
+                    .await;
+            }
+            if runtime.dedicated_ssh {
+                let _ = runtime
+                    .handle
+                    .lock()
+                    .await
+                    .disconnect(russh::Disconnect::ByApplication, "Tunnel chiuso", "it")
                     .await;
             }
         }
@@ -964,7 +1496,7 @@ async fn handle_socks5_client(
     mut stream: TcpStream,
     peer: std::net::SocketAddr,
     handle: Arc<Mutex<client::Handle<ConnsoleSshHandler>>>,
-) -> Result<()> {
+) -> Result<u64> {
     // 1. Greeting: VER | NMETHODS | METHODS...
     let mut head = [0u8; 2];
     stream.read_exact(&mut head).await?;
@@ -1037,8 +1569,10 @@ async fn handle_socks5_client(
         .await?;
 
     let mut ssh_stream = channel.into_stream();
-    let _ = tokio::io::copy_bidirectional(&mut stream, &mut ssh_stream).await;
-    Ok(())
+    let (up, down) = tokio::io::copy_bidirectional(&mut stream, &mut ssh_stream)
+        .await
+        .unwrap_or((0, 0));
+    Ok(up + down)
 }
 
 fn format_unix_permissions(mode: u32, is_dir: bool) -> String {
@@ -1089,11 +1623,35 @@ async fn authenticate_session(
     payload: &SshOpenPayload,
     portable_vault: &PortableEncryptedVault,
 ) -> Result<()> {
-    let username = payload.username.trim();
-    match payload.auth_method.as_str() {
+    authenticate_with_credentials(
+        handle,
+        &payload.session_id,
+        &payload.host,
+        payload.username.trim(),
+        &payload.auth_method,
+        payload.key_path.as_deref(),
+        payload.password.as_deref(),
+        payload.passphrase.as_deref(),
+        portable_vault,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn authenticate_with_credentials(
+    handle: &mut client::Handle<ConnsoleSshHandler>,
+    session_id: &str,
+    host: &str,
+    username: &str,
+    auth_method: &str,
+    key_path_opt: Option<&str>,
+    inline_password: Option<&str>,
+    passphrase: Option<&str>,
+    portable_vault: &PortableEncryptedVault,
+) -> Result<()> {
+    match auth_method {
         "ssh-key" => {
-            let key_path = resolve_ssh_key_path(payload.key_path.as_deref())?;
-            let passphrase = payload.passphrase.as_deref();
+            let key_path = resolve_ssh_key_path(key_path_opt)?;
             let key_pair = load_secret_key(&key_path, passphrase).with_context(|| {
                 format!(
                     "Impossibile caricare la chiave privata SSH da {}",
@@ -1115,31 +1673,52 @@ async fn authenticate_session(
             Ok(())
         }
         "agent" => authenticate_via_agent(handle, username).await,
+        "password-prompt" => {
+            let Some(password) = inline_password else {
+                return Err(anyhow!(
+                    "Password richiesta al prompt per '{}@{}'.",
+                    username,
+                    host
+                ));
+            };
+            let ok = handle
+                .authenticate_password(username, password)
+                .await
+                .context("Errore durante autenticazione SSH con password")?;
+            if !ok {
+                return Err(anyhow!(
+                    "Autenticazione con password rifiutata per '{}@{}'.",
+                    username,
+                    host
+                ));
+            }
+            Ok(())
+        }
         "credential-manager" | "portable-vault" => {
-            let scoped_key = format!("ssh:{}:{}", payload.session_id, username);
-            let secret = if let Some(ref pwd) = payload.password {
-                Some(pwd.clone())
-            } else if payload.auth_method == "portable-vault" {
+            let scoped_key = format!("ssh:{}:{}", session_id, username);
+            let secret = if let Some(pwd) = inline_password {
+                Some(pwd.to_string())
+            } else if auth_method == "portable-vault" {
                 portable_vault
                     .load_secret(&scoped_key)
                     .ok()
                     .flatten()
-                    .or_else(|| portable_vault.load_secret(&payload.session_id).ok().flatten())
+                    .or_else(|| portable_vault.load_secret(session_id).ok().flatten())
             } else {
                 let vault = WindowsCredentialManager::default();
                 vault
                     .load_secret(&scoped_key)
                     .ok()
                     .flatten()
-                    .or_else(|| vault.load_secret(&payload.session_id).ok().flatten())
+                    .or_else(|| vault.load_secret(session_id).ok().flatten())
             };
 
             let Some(password) = secret else {
                 return Err(anyhow!(
                     "Nessuna password salvata nel Vault per '{}@{}' (sessione {}).",
                     username,
-                    payload.host,
-                    payload.session_id
+                    host,
+                    session_id
                 ));
             };
 
@@ -1151,7 +1730,7 @@ async fn authenticate_session(
                 return Err(anyhow!(
                     "Autenticazione con password rifiutata per '{}@{}'.",
                     username,
-                    payload.host
+                    host
                 ));
             }
             Ok(())

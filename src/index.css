@@ -68,6 +68,33 @@
   background: #3A465C;
 }
 
+/* Tab strip: horizontal scrollbar positioned cleanly at the top without shifting tab baseline */
+.tab-strip-scroll {
+  transform: rotateX(180deg);
+  scrollbar-gutter: stable;
+}
+
+.tab-strip-scroll-inner {
+  transform: rotateX(180deg);
+}
+
+.tab-strip-scroll::-webkit-scrollbar {
+  height: 4px;
+}
+
+.tab-strip-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tab-strip-scroll::-webkit-scrollbar-thumb {
+  background: #2C384F;
+  border-radius: 2px;
+}
+
+.tab-strip-scroll::-webkit-scrollbar-thumb:hover {
+  background: #4CC2FF;
+}
+
 /* Citrix / RDSH mode disables transitions and visual blur for HDX bandwidth efficiency */
 .citrix-mode *,
 .citrix-mode *::before,

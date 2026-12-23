@@ -1,4 +1,5 @@
 pub mod agents;
+pub mod citrix_ica;
 pub mod mcp;
 pub mod platform;
 pub mod pty;
@@ -6,16 +7,19 @@ pub mod ssh;
 pub mod storage;
 
 use agents::acp::{AcpManager, AcpStartRequest, AcpStartResponse, AcpStreamEvent, HostAgentInfo};
+use citrix_ica::{
+    CitrixBounds, CitrixIcaManager, CitrixOpenRequest, CitrixSessionInfo, CitrixWorkspaceInfo,
+};
 use mcp::{LocalMcpManager, McpPermissions, McpServerStatus, TerminalBufferRegistry};
 use platform::citrix::{
-    acquire_per_session_mutex, detect_runtime_profile, load_enterprise_policy, EnterprisePolicy,
-    RuntimeProfile, SessionMutexGuard,
+    acquire_per_session_mutex, detect_runtime_profile, detect_system_proxy, load_enterprise_policy,
+    EnterprisePolicy, RuntimeProfile, SessionMutexGuard, SystemProxyInfo,
 };
 use pty::{LocalPtyRequest, PtyManager, PtyOpenResponse};
 use serde_json::Value;
 use ssh::{
-    ActiveTunnelInfo, SftpEntry, SftpTransferProgress, SshManager, SshOpenPayload, SshOpenResponse,
-    TunnelSpec,
+    ActiveTunnelInfo, ActiveTunnelStatus, SftpEntry, SftpTransferProgress, SshManager,
+    SshOpenPayload, SshOpenResponse, TunnelSpec,
 };
 use storage::{
     PortableEncryptedVault, StorageManager, VaultBackend, VaultStatus, WindowsCredentialManager,
@@ -33,6 +37,7 @@ pub struct AppState {
     pub portable_vault: PortableEncryptedVault,
     pub acp: AcpManager,
     pub mcp: LocalMcpManager,
+    pub citrix_ica: CitrixIcaManager,
     _session_mutex: SessionMutexGuard,
 }
 
@@ -44,6 +49,11 @@ fn get_runtime_profile(state: State<'_, AppState>) -> RuntimeProfile {
 #[tauri::command]
 fn get_enterprise_policy(state: State<'_, AppState>) -> EnterprisePolicy {
     state.enterprise_policy.clone()
+}
+
+#[tauri::command]
+fn get_system_proxy() -> SystemProxyInfo {
+    detect_system_proxy()
 }
 
 #[tauri::command]
@@ -162,13 +172,14 @@ fn open_local_pty(
 
 #[tauri::command]
 async fn open_ssh_pty(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     payload: SshOpenPayload,
     on_data: Channel<Vec<u8>>,
 ) -> Result<SshOpenResponse, String> {
     state
         .ssh
-        .open_ssh_pty(payload, on_data)
+        .open_ssh_pty(payload, on_data, Some(app))
         .await
         .map_err(|e| e.to_string())
 }
@@ -409,6 +420,11 @@ async fn stop_tunnel(state: State<'_, AppState>, tunnel_id: String) -> Result<()
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+async fn get_tunnels_status(state: State<'_, AppState>) -> Result<Vec<ActiveTunnelStatus>, String> {
+    Ok(state.ssh.get_tunnels_status().await)
+}
+
 // ---------------------------------------------------------------------------
 // AI Agents locali sull'host (ACP — JSON-RPC 2.0 su stdio)
 // ---------------------------------------------------------------------------
@@ -534,6 +550,67 @@ async fn mcp_update_permissions(
     Ok(state.mcp.update_permissions(permissions).await)
 }
 
+#[tauri::command]
+fn citrix_detect_workspace(state: State<'_, AppState>) -> CitrixWorkspaceInfo {
+    state.citrix_ica.detect_workspace()
+}
+
+#[tauri::command]
+fn citrix_open_ica(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    request: CitrixOpenRequest,
+) -> Result<CitrixSessionInfo, String> {
+    #[cfg(windows)]
+    let parent_hwnd: isize = window
+        .hwnd()
+        .map(|h| h.0 as isize)
+        .unwrap_or(0);
+    #[cfg(not(windows))]
+    let parent_hwnd: isize = {
+        let _ = &window;
+        0
+    };
+
+    state
+        .citrix_ica
+        .open_ica(parent_hwnd, request)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn citrix_update_bounds(
+    state: State<'_, AppState>,
+    session_id: String,
+    bounds: CitrixBounds,
+    visible: bool,
+) -> Result<Option<CitrixSessionInfo>, String> {
+    state
+        .citrix_ica
+        .update_bounds(&session_id, bounds, visible)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn citrix_focus_session(state: State<'_, AppState>, session_id: String) -> Result<(), String> {
+    state
+        .citrix_ica
+        .focus_session(&session_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn citrix_close_session(
+    state: State<'_, AppState>,
+    session_id: String,
+    logoff: bool,
+) -> Result<(), String> {
+    state
+        .citrix_ica
+        .close_session(&session_id, logoff)
+        .map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let runtime_profile = detect_runtime_profile();
@@ -563,6 +640,7 @@ pub fn run() {
         portable_vault,
         acp: AcpManager::new(),
         mcp,
+        citrix_ica: CitrixIcaManager::new(),
         _session_mutex: session_mutex,
     };
 
@@ -580,6 +658,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_runtime_profile,
             get_enterprise_policy,
+            get_system_proxy,
             get_storage_path,
             storage_load_workspace,
             storage_save_workspace,
@@ -604,6 +683,7 @@ pub fn run() {
             sftp_upload_file,
             start_tunnel,
             stop_tunnel,
+            get_tunnels_status,
             discover_host_agents,
             acp_start_session,
             acp_set_model,
@@ -614,6 +694,11 @@ pub fn run() {
             mcp_start_server,
             mcp_stop_server,
             mcp_update_permissions,
+            citrix_detect_workspace,
+            citrix_open_ica,
+            citrix_update_bounds,
+            citrix_focus_session,
+            citrix_close_session,
         ])
         .run(tauri::generate_context!())
         .expect("Errore critico durante l'avvio dell'applicazione Connsole");

@@ -2,11 +2,12 @@ export type ProtocolType = 'ssh' | 'powershell' | 'wsl' | 'cmd';
 
 export type AuthMethod =
   | 'ssh-key'
+  | 'password-prompt'
   | 'credential-manager'
   | 'portable-vault'
   | 'agent';
 
-export type TerminalColorSchemeId =
+export type BuiltinTerminalColorSchemeId =
   | 'windows-dark'
   | 'prod-crimson'
   | 'nord'
@@ -14,14 +15,48 @@ export type TerminalColorSchemeId =
   | 'solarized-dark'
   | 'monokai';
 
+export type TerminalColorSchemeId = BuiltinTerminalColorSchemeId | (string & {});
+
+export interface CustomTerminalTheme {
+  id: string;
+  name: string;
+  description?: string;
+  background: string;
+  foreground: string;
+  cursor: string;
+  selectionBackground: string;
+  red: string;
+  green: string;
+  yellow: string;
+  blue: string;
+  magenta: string;
+  cyan: string;
+}
+
+export type ProxyMode = 'system' | 'manual' | 'none';
+
+export interface AppSettings {
+  proxyMode: ProxyMode;
+  manualHttpProxy: string;
+  manualHttpsProxy: string;
+  manualNoProxy: string;
+  terminalFontFamily: string;
+  terminalFontSize: number;
+  terminalLineHeight: number;
+}
+
 export interface SessionFolder {
   id: string;
   name: string;
   parentId: string | null;
   /** null/undefined = eredita dalla cartella padre */
   colorScheme?: TerminalColorSchemeId | null;
-  /** null/undefined = eredita; 'none' = disattiva esplicitamente; altrimenti ID tunnel */
+  /** Deprecato: mantenuto per retrocompatibilità */
   autoTunnelId?: string | null;
+  /** null/undefined = eredita; 'none' = disattiva esplicitamente; altrimenti ID sessione SSH Bastion */
+  bastionSessionId?: string | null;
+  /** Colore identificativo esadecimale (es. #EF4444) per pallino e scheda */
+  accentColor?: string | null;
 }
 
 export interface SessionProfile {
@@ -41,8 +76,12 @@ export interface SessionProfile {
   osc52Clipboard: boolean;
   /** null/undefined = eredita dalla gerarchia cartelle */
   colorScheme?: TerminalColorSchemeId | null;
-  /** null/undefined = eredita; 'none' = disattiva esplicitamente; altrimenti ID tunnel */
+  /** Deprecato: mantenuto per retrocompatibilità */
   autoTunnelId?: string | null;
+  /** null/undefined = eredita; 'none' = disattiva esplicitamente; altrimenti ID sessione SSH Bastion */
+  bastionSessionId?: string | null;
+  /** Colore identificativo esadecimale (es. #EF4444) per pallino e scheda */
+  accentColor?: string | null;
 }
 
 export type TerminalLineTone =
@@ -61,6 +100,9 @@ export interface TerminalLine {
   tone?: TerminalLineTone;
 }
 
+/** 'pending' = elenco SFTP richiesto, 'slow' = attesa abbastanza lunga da mostrare il loader */
+export type SftpLoadState = 'idle' | 'pending' | 'slow';
+
 export type ActiveTuiMode = null | 'tmux' | 'textual';
 
 export interface TerminalPane {
@@ -73,11 +115,12 @@ export interface TerminalPane {
   connected: boolean;
   multiExecSelected: boolean;
   initialCommand?: string;
+  reconnectSeq?: number;
 }
 
 export type SplitLayoutMode = 'single' | 'split-vertical' | 'split-horizontal';
 
-export type WorkspaceTabKind = 'terminal' | 'ai-agent';
+export type WorkspaceTabKind = 'terminal' | 'ai-agent' | 'citrix-ica';
 
 export type AiAgentId =
   | 'antigravity'
@@ -175,6 +218,18 @@ export interface AiAgentTabState {
   messages: AiAgentMessage[];
 }
 
+export interface CitrixIcaTabState {
+  citrixSessionId?: string;
+  fileName?: string;
+  title?: string;
+  address?: string;
+  application?: string;
+  embedInTab: boolean;
+  embeddedReady?: boolean;
+  ccmSdkUsed?: boolean;
+  status?: string;
+}
+
 export interface WorkspaceTab {
   tabId: string;
   title: string;
@@ -183,6 +238,7 @@ export interface WorkspaceTab {
   panes: TerminalPane[];
   activePaneId: string;
   agentState?: AiAgentTabState;
+  citrixState?: CitrixIcaTabState;
 }
 
 export interface VirtualFileNode {
@@ -207,9 +263,12 @@ export interface SshTunnel {
   localPort: number;
   remoteHost: string;
   remotePort: number;
+  autoStart?: boolean;
   active: boolean;
   ephemeralPort?: number;
   transferredKb: number;
+  activeConnections?: number;
+  dedicatedSsh?: boolean;
 }
 
 export interface MacroItem {

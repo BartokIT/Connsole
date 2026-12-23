@@ -1,4 +1,6 @@
-import React, { useEffect, useImperativeHandle, useRef } from 'react';
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
+import { AlertTriangle, RotateCw } from 'lucide-react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { SearchAddon } from '@xterm/addon-search';
@@ -6,7 +8,12 @@ import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
 import { SessionProfile } from '../types';
 import { TerminalThemeSpec } from '../data/terminalThemes';
-import { LocalPtyRequest, tauriBridge } from '../lib/tauriBridge';
+import {
+  BastionHopPayload,
+  LocalPtyRequest,
+  ProxyEnvConfig,
+  tauriBridge,
+} from '../lib/tauriBridge';
 
 export interface XtermCanvasHandle {
   focus: () => void;
@@ -14,11 +21,18 @@ export interface XtermCanvasHandle {
   findPrevious: (query: string) => boolean;
   clearSearch: () => void;
   writeCommand: (command: string) => void;
+  reconnect: () => void;
 }
 
 interface XtermCanvasProps {
   session: SessionProfile;
+  bastionSession?: SessionProfile | null;
   themeSpec: TerminalThemeSpec;
+  fontFamily?: string;
+  fontSize?: number;
+  lineHeight?: number;
+  proxyEnv?: ProxyEnvConfig | null;
+  reconnectSeq?: number;
   citrixRdshMode: boolean;
   allowOsc52Clipboard?: boolean;
   initialCommand?: string;
@@ -84,11 +98,47 @@ function decodeBase64Utf8(b64: string): string | null {
   }
 }
 
+interface HostKeyPromptState {
+  host: string;
+  port: number;
+  line: string;
+  fingerprint: string;
+  isBastion: boolean;
+  resolve: (accept: boolean) => void;
+}
+
+function parseHostKeyChangedError(msg: string): {
+  host: string;
+  port: number;
+  line: string;
+  fingerprint: string;
+  isBastion: boolean;
+} | null {
+  const idx = msg.indexOf('HOST_KEY_CHANGED|');
+  if (idx === -1) return null;
+  const isBastion = msg.slice(0, idx).toLowerCase().includes('bastion');
+  const parts = msg.slice(idx).split('|');
+  if (parts.length < 5) return null;
+  return {
+    host: parts[1],
+    port: Number(parts[2]) || 22,
+    line: parts[3],
+    fingerprint: parts.slice(4).join('|').trim(),
+    isBastion,
+  };
+}
+
 export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>(
   (
     {
       session,
+      bastionSession,
       themeSpec,
+      fontFamily = '"JetBrains Mono", Consolas, "Cascadia Mono", monospace',
+      fontSize = 13,
+      lineHeight = 1.35,
+      proxyEnv = null,
+      reconnectSeq = 0,
       citrixRdshMode,
       allowOsc52Clipboard = true,
       initialCommand,
@@ -103,6 +153,9 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
     ref,
   ) => {
     const containerRef = useRef<HTMLDivElement>(null);
+    const [hostKeyPrompt, setHostKeyPrompt] = useState<HostKeyPromptState | null>(null);
+    const [disconnectedReason, setDisconnectedReason] = useState<string | null>(null);
+    const [localReconnectTick, setLocalReconnectTick] = useState(0);
     const termRef = useRef<Terminal | null>(null);
     const fitAddonRef = useRef<FitAddon | null>(null);
     const searchAddonRef = useRef<SearchAddon | null>(null);
@@ -151,9 +204,35 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
           const payload = encoderRef.current.encode(`${command}\r`);
           tauriBridge.writePtyInput(ptyId, payload, isSshRef.current).catch(() => {});
         },
+        reconnect: () => {
+          setDisconnectedReason(null);
+          setLocalReconnectTick((v) => v + 1);
+        },
       }),
       [],
     );
+
+    // Ascolta evento ssh-disconnected emesso dal backend Rust quando la connessione SSH cade
+    useEffect(() => {
+      if (session.protocol !== 'ssh') return;
+      let unlisten: (() => void) | null = null;
+      listen<{ ptyId: string; reason: string }>('ssh-disconnected', (ev) => {
+        if (ptyIdRef.current && ev.payload?.ptyId === ptyIdRef.current) {
+          ptyIdRef.current = null;
+          onPtyReadyRef.current?.(null);
+          setDisconnectedReason(
+            ev.payload.reason || 'Connessione SSH interrotta.'
+          );
+        }
+      })
+        .then((fn) => {
+          unlisten = fn;
+        })
+        .catch(() => {});
+      return () => {
+        unlisten?.();
+      };
+    }, [session.protocol]);
 
     // Mount xterm.js + connect to native ConPTY or SSHv2 (russh) session
     useEffect(() => {
@@ -161,15 +240,16 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
       if (!container) return;
 
       let disposed = false;
+      setDisconnectedReason(null);
       const isSsh = session.protocol === 'ssh';
       isSshRef.current = isSsh;
       osc52WarnedRef.current = false;
 
       const term = new Terminal({
         theme: themeSpec.xtermTheme,
-        fontFamily: '"JetBrains Mono", Consolas, "Cascadia Mono", monospace',
-        fontSize: 13,
-        lineHeight: 1.35,
+        fontFamily,
+        fontSize,
+        lineHeight,
         cursorBlink: !citrixModeRef.current,
         cursorStyle: 'bar',
         scrollback: 10000,
@@ -345,12 +425,65 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
         }
       };
 
+      let promptHandler: ((data: string) => void) | null = null;
+
       const dataDisposable = term.onData((data) => {
+        if (promptHandler) {
+          promptHandler(data);
+          return;
+        }
         const ptyId = ptyIdRef.current;
         if (!ptyId) return;
         const bytes = encoderRef.current.encode(data);
         tauriBridge.writePtyInput(ptyId, bytes, isSshRef.current).catch(() => {});
       });
+
+      const promptPasswordInTerminal = (promptLabel: string): Promise<string | null> =>
+        new Promise((resolve) => {
+          if (disposed) {
+            resolve(null);
+            return;
+          }
+          let buffer = '';
+          term.write(promptLabel);
+          term.focus();
+          promptHandler = (chunk: string) => {
+            if (disposed) {
+              promptHandler = null;
+              resolve(null);
+              return;
+            }
+            for (let i = 0; i < chunk.length; i += 1) {
+              const ch = chunk[i];
+              if (ch === '\x03') {
+                // Ctrl+C annulla il prompt
+                term.write('^C\r\n');
+                promptHandler = null;
+                resolve(null);
+                return;
+              }
+              if (ch === '\r' || ch === '\n') {
+                term.write('\r\n');
+                promptHandler = null;
+                resolve(buffer);
+                return;
+              }
+              if (ch === '\x7f' || ch === '\b') {
+                if (buffer.length > 0) {
+                  buffer = buffer.slice(0, -1);
+                }
+                continue;
+              }
+              if (ch === '\x1b') {
+                // Ignora sequenze escape (frecce, ecc.)
+                break;
+              }
+              if (ch >= ' ') {
+                buffer += ch;
+              }
+            }
+          };
+        });
 
       const binaryDisposable = term.onBinary((data) => {
         const ptyId = ptyIdRef.current;
@@ -391,46 +524,146 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
       resizeObserver.observe(container);
 
       if (isSsh) {
-        term.writeln(
-          `\x1b[36m[connsole-ssh]\x1b[0m Connessione SSHv2 a ${session.username}@${session.host}:${session.port || 22} (${session.authMethod})...`,
-        );
-        tauriBridge
-          .openSshPty(
-            {
-              sessionId: session.id,
-              host: session.host,
-              port: session.port || 22,
-              username: session.username,
-              authMethod: session.authMethod,
-              keyPath: session.keyPath,
-              termType: session.termType || 'xterm-256color',
-              cols: Math.max(20, term.cols),
-              rows: Math.max(4, term.rows),
-              autoTunnelId: session.autoTunnelId,
-              trueColor: session.trueColor,
-            },
-            handleIncomingBytes,
-          )
-          .then((res) => {
-            if (disposed) {
-              tauriBridge.closePty(res.ptyId, true).catch(() => {});
-              return;
-            }
-            ptyIdRef.current = res.ptyId;
-            onPtyReadyRef.current?.(res.ptyId);
-            onBackendChange?.(`ssh:${res.negotiatedCipher}`);
-            fitAddon.fit();
-            tauriBridge.resizePty(res.ptyId, term.cols, term.rows, true).catch(() => {});
-            if (isActive) {
-              term.focus();
-            }
-          })
-          .catch((err: unknown) => {
+        const connectSsh = async () => {
+          if (bastionSession) {
+            term.writeln(
+              `\x1b[36m[connsole-ssh]\x1b[0m Connessione SSHv2 a ${session.username}@${session.host}:${session.port || 22} via Bastion ${bastionSession.username}@${bastionSession.host}:${bastionSession.port || 22}...`,
+            );
+          } else {
+            term.writeln(
+              `\x1b[36m[connsole-ssh]\x1b[0m Connessione SSHv2 a ${session.username}@${session.host}:${session.port || 22} (${session.authMethod})...`,
+            );
+          }
+
+          const needsInteractivePrompt =
+            session.authMethod === 'password-prompt' ||
+            bastionSession?.authMethod === 'password-prompt';
+          const maxAttempts = needsInteractivePrompt ? 3 : 1;
+
+          for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
             if (disposed) return;
-            const msg = err instanceof Error ? err.message : String(err);
-            term.writeln(`\x1b[31m[connsole-ssh] ${msg}\x1b[0m`);
-            onNotifyRef.current?.(`Errore SSH (${session.name}): ${msg}`);
-          });
+
+            let bastionPayload: BastionHopPayload | null = null;
+            if (bastionSession) {
+              let bastionPassword: string | undefined;
+              if (bastionSession.authMethod === 'password-prompt') {
+                const entered = await promptPasswordInTerminal(
+                  `[Bastion] ${bastionSession.username}@${bastionSession.host}'s password: `,
+                );
+                if (entered === null || disposed) {
+                  if (!disposed) {
+                    term.writeln('\x1b[33m[connsole-ssh] Connessione annullata dall\'utente.\x1b[0m');
+                  }
+                  return;
+                }
+                bastionPassword = entered;
+              }
+              bastionPayload = {
+                sessionId: bastionSession.id,
+                host: bastionSession.host,
+                port: bastionSession.port || 22,
+                username: bastionSession.username,
+                authMethod: bastionSession.authMethod,
+                keyPath: bastionSession.keyPath,
+                password: bastionPassword,
+              };
+            }
+
+            let targetPassword: string | undefined;
+            if (session.authMethod === 'password-prompt') {
+              const entered = await promptPasswordInTerminal(
+                `${session.username}@${session.host}'s password: `,
+              );
+              if (entered === null || disposed) {
+                if (!disposed) {
+                  term.writeln('\x1b[33m[connsole-ssh] Connessione annullata dall\'utente.\x1b[0m');
+                }
+                return;
+              }
+              targetPassword = entered;
+            }
+
+            let acceptChangedHostKey = false;
+            while (!disposed) {
+              try {
+                const res = await tauriBridge.openSshPty(
+                  {
+                    sessionId: session.id,
+                    host: session.host,
+                    port: session.port || 22,
+                    username: session.username,
+                    authMethod: session.authMethod,
+                    keyPath: session.keyPath,
+                    termType: session.termType || 'xterm-256color',
+                    cols: Math.max(20, term.cols),
+                    rows: Math.max(4, term.rows),
+                    autoTunnelId: session.autoTunnelId,
+                    bastion: bastionPayload,
+                    password: targetPassword,
+                    trueColor: session.trueColor,
+                    acceptChangedHostKey,
+                  },
+                  handleIncomingBytes,
+                );
+                if (disposed) {
+                  tauriBridge.closePty(res.ptyId, true).catch(() => {});
+                  return;
+                }
+                ptyIdRef.current = res.ptyId;
+                onPtyReadyRef.current?.(res.ptyId);
+                onBackendChange?.(`ssh:${res.negotiatedCipher}`);
+                fitAddon.fit();
+                tauriBridge.resizePty(res.ptyId, term.cols, term.rows, true).catch(() => {});
+                if (isActive) {
+                  term.focus();
+                }
+                return;
+              } catch (err: unknown) {
+                if (disposed) return;
+                const msg = err instanceof Error ? err.message : String(err);
+                const changed = parseHostKeyChangedError(msg);
+                if (changed && !acceptChangedHostKey) {
+                  term.writeln(
+                    `\x1b[33m[connsole-ssh] ATTENZIONE: la chiave host di ${changed.host}:${changed.port} è cambiata (known_hosts riga ${changed.line}, fingerprint ${changed.fingerprint}).\x1b[0m`,
+                  );
+                  const accepted = await new Promise<boolean>((resolve) => {
+                    setHostKeyPrompt({ ...changed, resolve });
+                  });
+                  setHostKeyPrompt(null);
+                  if (disposed) return;
+                  if (accepted) {
+                    acceptChangedHostKey = true;
+                    term.writeln(
+                      `\x1b[36m[connsole-ssh]\x1b[0m Accettazione nuova chiave host e riconnessione in corso...`,
+                    );
+                    continue;
+                  }
+                  term.writeln(
+                    `\x1b[31m[connsole-ssh] Connessione rifiutata dall'utente: chiave host modificata non accettata.\x1b[0m`,
+                  );
+                  setDisconnectedReason('Chiave host modificata non accettata.');
+                  onNotifyRef.current?.(
+                    `Connessione SSH rifiutata (${changed.host}:${changed.port}): chiave host modificata.`,
+                  );
+                  return;
+                }
+
+                term.writeln(`\x1b[31m[connsole-ssh] ${msg}\x1b[0m`);
+                if (attempt < maxAttempts && needsInteractivePrompt) {
+                  term.writeln(
+                    `\x1b[33mRiprova (${attempt}/${maxAttempts - 1} tentativi rimasti)...\x1b[0m`,
+                  );
+                  break;
+                }
+                setDisconnectedReason(msg);
+                onNotifyRef.current?.(`Errore SSH (${session.name}): ${msg}`);
+                return;
+              }
+            }
+          }
+        };
+
+        void connectSsh();
       } else {
         const shell = resolveLocalShell(session);
         tauriBridge
@@ -440,6 +673,7 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
               cwd: session.defaultPath || undefined,
               cols: Math.max(20, term.cols),
               rows: Math.max(4, term.rows),
+              proxyEnv,
             },
             handleIncomingBytes,
           )
@@ -506,16 +740,34 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
         fitAddonRef.current = null;
         searchAddonRef.current = null;
       };
-      // Re-open PTY/SSH only when connection identity or endpoint changes
+      // Re-open PTY/SSH when connection identity, endpoint, or reconnect counter changes
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [session.id, session.protocol, session.host, session.port, session.username, session.authMethod]);
+    }, [
+      session.id,
+      session.protocol,
+      session.host,
+      session.port,
+      session.username,
+      session.authMethod,
+      bastionSession?.id,
+      reconnectSeq,
+      localReconnectTick,
+    ]);
 
-    // Sync xterm.js color scheme dynamically
+    // Sync xterm.js color scheme & typography dynamically without disconnecting
     useEffect(() => {
-      if (termRef.current) {
-        termRef.current.options.theme = themeSpec.xtermTheme;
+      const term = termRef.current;
+      if (!term) return;
+      term.options.theme = themeSpec.xtermTheme;
+      term.options.fontFamily = fontFamily;
+      term.options.fontSize = fontSize;
+      term.options.lineHeight = lineHeight;
+      try {
+        fitAddonRef.current?.fit();
+      } catch {
+        // Ignore transient resize errors
       }
-    }, [themeSpec]);
+    }, [themeSpec, fontFamily, fontSize, lineHeight]);
 
     // Adapt renderer dynamically when Citrix/RDSH mode toggles
     useEffect(() => {
@@ -559,12 +811,95 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
 
     return (
       <div
-        ref={containerRef}
-        onMouseDown={onFocus}
-        onContextMenu={(e) => e.preventDefault()}
-        className="w-full h-full min-h-0 px-2 py-1.5 overflow-hidden"
+        className="relative w-full h-full min-h-0 overflow-hidden"
         style={{ backgroundColor: themeSpec.xtermTheme.background }}
-      />
+      >
+        {/* Padding sul wrapper: FitAddon misura l'altezza del contenitore di xterm includendone il padding */}
+        <div
+          onMouseDown={onFocus}
+          onContextMenu={(e) => e.preventDefault()}
+          className="w-full h-full min-h-0 px-2 py-1.5 overflow-hidden"
+        >
+          <div ref={containerRef} className="w-full h-full min-h-0 overflow-hidden" />
+        </div>
+
+        {session.protocol === 'ssh' && disconnectedReason && (
+          <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-3 px-3.5 py-2.5 bg-[#1B1618]/95 border border-[#F59E0B]/55 rounded-md shadow-xl text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="w-4 h-4 text-[#FBBF24] shrink-0" />
+              <div className="min-w-0">
+                <div className="font-semibold text-[#FDE68A]">Connessione SSH disconnessa</div>
+                <div className="text-[11px] text-[#CBD5E1] truncate">{disconnectedReason}</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDisconnectedReason(null);
+                setLocalReconnectTick((v) => v + 1);
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold rounded text-xs cursor-pointer shrink-0"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+              <span>Riconnetti</span>
+            </button>
+          </div>
+        )}
+
+        {hostKeyPrompt && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          >
+            <div className="w-full max-w-lg bg-[#151922] border border-[#F59E0B]/60 rounded-lg shadow-2xl overflow-hidden text-xs text-[#E6EDF3]">
+              <div className="flex items-center gap-2.5 px-5 py-3.5 bg-[#211A10] border-b border-[#F59E0B]/35">
+                <AlertTriangle className="w-4 h-4 text-[#FBBF24] shrink-0" />
+                <h3 className="text-sm font-semibold text-[#FDE68A]">
+                  Chiave host SSH modificata{hostKeyPrompt.isBastion ? ' (Bastion)' : ''}
+                </h3>
+              </div>
+
+              <div className="p-5 space-y-3 leading-relaxed text-[#CBD5E1]">
+                <p>
+                  La chiave del server{' '}
+                  <span className="font-mono font-semibold text-white">
+                    {hostKeyPrompt.host}:{hostKeyPrompt.port}
+                  </span>{' '}
+                  non corrisponde a quella salvata in{' '}
+                  <span className="font-mono text-[#9AA7BC]">~/.ssh/known_hosts</span> (riga{' '}
+                  {hostKeyPrompt.line}).
+                </p>
+                <div className="p-2.5 bg-[#0D1016] border border-[#262E3D] rounded font-mono text-[11px] space-y-1">
+                  <div className="text-[#8B98AD]">Nuovo fingerprint SHA-256:</div>
+                  <div className="text-[#4CC2FF] break-all">{hostKeyPrompt.fingerprint}</div>
+                </div>
+                <p className="text-[11px] text-[#9AA7BC]">
+                  Questo succede se il server o il container è stato ricreato, oppure in caso di attacco Man-in-the-Middle. Vuoi accettare la nuova chiave e aggiornare <span className="font-mono">known_hosts</span>?
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 px-5 py-3 bg-[#11151D] border-t border-[#262E3D]">
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => hostKeyPrompt.resolve(false)}
+                  className="px-3.5 py-2 bg-[#1C222E] hover:bg-[#262F40] border border-[#2D374B] text-[#E6EDF3] font-medium rounded cursor-pointer"
+                >
+                  Rifiuta connessione
+                </button>
+                <button
+                  type="button"
+                  onClick={() => hostKeyPrompt.resolve(true)}
+                  className="px-3.5 py-2 bg-[#F59E0B] hover:bg-[#FBBF24] text-[#0D1016] font-semibold rounded cursor-pointer"
+                >
+                  Accetta e aggiorna chiave
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
     );
   },
 );

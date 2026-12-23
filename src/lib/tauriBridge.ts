@@ -45,17 +45,44 @@ export interface EnterprisePolicy {
   policySource: string;
 }
 
+export interface SystemProxyInfo {
+  enabled: boolean;
+  httpProxy: string | null;
+  httpsProxy: string | null;
+  noProxy: string | null;
+  rawServer: string | null;
+  source: string;
+}
+
+export interface ProxyEnvConfig {
+  httpProxy?: string | null;
+  httpsProxy?: string | null;
+  noProxy?: string | null;
+}
+
 export interface LocalPtyRequest {
   shell: 'powershell' | 'wsl' | 'cmd';
   cwd?: string;
   cols: number;
   rows: number;
   wslDistro?: string;
+  proxyEnv?: ProxyEnvConfig | null;
 }
 
 export interface PtyOpenResponse {
   ptyId: string;
   backend: string;
+}
+
+export interface BastionHopPayload {
+  sessionId: string;
+  host: string;
+  port: number;
+  username: string;
+  authMethod: string;
+  keyPath?: string;
+  password?: string;
+  passphrase?: string;
 }
 
 export interface SshOpenPayload {
@@ -69,9 +96,11 @@ export interface SshOpenPayload {
   cols: number;
   rows: number;
   autoTunnelId?: string | null;
+  bastion?: BastionHopPayload | null;
   password?: string;
   passphrase?: string;
   trueColor?: boolean;
+  acceptChangedHostKey?: boolean;
 }
 
 export interface SshOpenResponse {
@@ -95,6 +124,18 @@ export interface SftpTransferProgress {
   done: boolean;
 }
 
+export interface TunnelSshTarget {
+  host: string;
+  port: number;
+  username: string;
+  authMethod: string;
+  keyPath?: string;
+  password?: string;
+  passphrase?: string;
+  bastion?: BastionHopPayload | null;
+  acceptChangedHostKey?: boolean;
+}
+
 export interface TunnelSpec {
   id: string;
   sessionId: string;
@@ -103,12 +144,24 @@ export interface TunnelSpec {
   remoteHost: string;
   remotePort: number;
   allowEphemeralFallback: boolean;
+  sshTarget?: TunnelSshTarget;
 }
 
 export interface ActiveTunnelInfo {
   id: string;
   boundLocalPort: number;
   usedEphemeralFallback: boolean;
+  dedicatedSsh: boolean;
+}
+
+export interface ActiveTunnelStatus {
+  id: string;
+  alive: boolean;
+  boundLocalPort: number;
+  usedEphemeralFallback: boolean;
+  activeConnections: number;
+  transferredKb: number;
+  dedicatedSsh: boolean;
 }
 
 export interface HostAgentInfo {
@@ -153,6 +206,42 @@ export interface McpServerStatus {
   transport: string;
   authTokenPreview: string;
   permissions: BridgeMcpPermissions;
+}
+
+export interface CitrixWorkspaceInfo {
+  installed: boolean;
+  installDir: string | null;
+  wficaPath: string | null;
+  ccmSdkPath: string | null;
+  ccmSdkAvailable: boolean;
+  ccmExports: string[];
+}
+
+export interface CitrixBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface CitrixOpenRequest {
+  fileName: string;
+  icaContent: string;
+  embedInTab: boolean;
+  bounds?: CitrixBounds;
+}
+
+export interface CitrixSessionInfo {
+  id: string;
+  title: string;
+  address: string;
+  application: string;
+  isSeamless: boolean;
+  embedInTab: boolean;
+  embeddedReady: boolean;
+  ccmSdkUsed: boolean;
+  pid: number | null;
+  status: string;
 }
 
 /** Ritorna `true` quando Connsole gira dentro la finestra desktop nativa Tauri v2. */
@@ -203,6 +292,10 @@ export const tauriBridge = {
 
   getEnterprisePolicy(): Promise<EnterprisePolicy> {
     return invokeTauri<EnterprisePolicy>('get_enterprise_policy');
+  },
+
+  getSystemProxy(): Promise<SystemProxyInfo> {
+    return invokeTauri<SystemProxyInfo>('get_system_proxy');
   },
 
   getStoragePath(): Promise<string | null> {
@@ -351,6 +444,10 @@ export const tauriBridge = {
     return invokeTauri<void>('stop_tunnel', { tunnelId });
   },
 
+  getTunnelsStatus(): Promise<ActiveTunnelStatus[]> {
+    return invokeTauri<ActiveTunnelStatus[]>('get_tunnels_status');
+  },
+
   // --- AI Agents locali sull'host (ACP) ---
 
   discoverHostAgents(): Promise<HostAgentInfo[]> {
@@ -410,5 +507,35 @@ export const tauriBridge = {
 
   mcpUpdatePermissions(permissions: BridgeMcpPermissions): Promise<McpServerStatus> {
     return invokeTauri<McpServerStatus>('mcp_update_permissions', { permissions });
+  },
+
+  // --- Citrix ICA / CCM SDK ---
+
+  citrixDetectWorkspace(): Promise<CitrixWorkspaceInfo> {
+    return invokeTauri<CitrixWorkspaceInfo>('citrix_detect_workspace');
+  },
+
+  citrixOpenIca(request: CitrixOpenRequest): Promise<CitrixSessionInfo> {
+    return invokeTauri<CitrixSessionInfo>('citrix_open_ica', { request });
+  },
+
+  citrixUpdateBounds(
+    sessionId: string,
+    bounds: CitrixBounds,
+    visible: boolean,
+  ): Promise<CitrixSessionInfo | null> {
+    return invokeTauri<CitrixSessionInfo | null>('citrix_update_bounds', {
+      sessionId,
+      bounds,
+      visible,
+    });
+  },
+
+  citrixFocusSession(sessionId: string): Promise<void> {
+    return invokeTauri<void>('citrix_focus_session', { sessionId });
+  },
+
+  citrixCloseSession(sessionId: string, logoff: boolean): Promise<void> {
+    return invokeTauri<void>('citrix_close_session', { sessionId, logoff });
   },
 };

@@ -26,7 +26,7 @@ Copia e incolla questo prompt quando apri questo repository in Antigravity:
 ## 1. Cosa è già pronto nel repository
 
 ### Frontend (`src/`)
-- `src/App.tsx`: Shell completa Windows 11 scura, top bar con logo **Connsole** (`src/assets/images/conduit_app_logo_1797872520961.jpg`), tab strip pulita con pulsante **`+`** adiacente ai tab (scelta tra **Sessione** con ricerca istantanea integrata e **Agente AI (ACP)**), menu contestuale stile VS Code + rinomina inline, split multi-sessione (fino a 4 pannelli), Multi-Exec e modalità Citrix/RDSH.
+- `src/App.tsx`: Shell completa Windows 11 scura, top bar con logo **Connsole** (`src/assets/images/connsole-logo.png`), tab strip pulita con pulsante **`+`** adiacente ai tab (scelta tra **Sessione** con ricerca istantanea integrata e **Agente AI (ACP)**), menu contestuale stile VS Code + rinomina inline, split multi-sessione (fino a 4 pannelli), Multi-Exec e modalità Citrix/RDSH.
 - `src/components/ResizableSplitPanes.tsx`: Divisori interattivi trascinabili via Pointer Events per split sinistra/destra (`split-vertical`), alto/basso (`split-horizontal`) e griglia 2×2, con doppio clic per ripristinare 50/50 e persistenza delle proporzioni per tab.
 - `src/types.ts`: Modello dati completo (`SessionFolder`, `SessionProfile`, `SshTunnel`, `MacroItem`, `WorkspaceTab`, `TerminalPane`, `EnvironmentProfile`, `TerminalColorSchemeId`, tipi ACP/MCP).
 - `src/utils/folderTree.ts`: Risoluzione ereditarietà gerarchica (`resolveInheritedFromFolder`, `resolveSessionSettings`) per tema terminale e tunnel automatico (supporta eredità, override e `'none'` per disattivare un tunnel ereditato).
@@ -67,7 +67,7 @@ npm install @tauri-apps/api @xterm/xterm @xterm/addon-fit @xterm/addon-webgl @xt
 npm install -D @tauri-apps/cli
 
 # 3. Genera le icone Windows (.ico / .png) dal logo Connsole
-npx tauri icon src/assets/images/conduit_app_logo_1797872520961.jpg
+npx tauri icon src/assets/images/connsole-logo.png
 
 # 4. Avvia in sviluppo (apre finestra nativa Windows + Vite su :3000)
 npx tauri dev

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Save, X } from 'lucide-react';
 import {
   AuthMethod,
+  CustomTerminalTheme,
   ProtocolType,
   SessionFolder,
   SessionProfile,
@@ -10,8 +11,8 @@ import {
   TunnelType,
 } from '../types';
 import {
-  TERMINAL_THEME_LIST,
-  TERMINAL_THEMES,
+  getAllTerminalThemes,
+  resolveTerminalTheme,
 } from '../data/terminalThemes';
 import {
   flattenFoldersInOrder,
@@ -20,11 +21,24 @@ import {
 } from '../utils/folderTree';
 import { FolderTreePicker } from './FolderTreePicker';
 
+const ACCENT_COLOR_PRESETS = [
+  { value: '#38BDF8', label: 'Azzurro' },
+  { value: '#22C55E', label: 'Verde' },
+  { value: '#EF4444', label: 'Rosso' },
+  { value: '#F59E0B', label: 'Ambra' },
+  { value: '#A855F7', label: 'Viola' },
+  { value: '#EC4899', label: 'Rosa' },
+  { value: '#14B8A6', label: 'Teal' },
+  { value: '#F97316', label: 'Arancio' },
+];
+
 interface SessionModalProps {
   open: boolean;
   editingSession: SessionProfile | null;
   folders: SessionFolder[];
+  sessions: SessionProfile[];
   tunnels: SshTunnel[];
+  customThemes?: CustomTerminalTheme[];
   defaultFolderId?: string | null;
   onClose: () => void;
   onSave: (session: SessionProfile, vaultSecret?: string) => void;
@@ -34,7 +48,9 @@ export const SessionModal: React.FC<SessionModalProps> = ({
   open,
   editingSession,
   folders,
+  sessions,
   tunnels,
+  customThemes = [],
   defaultFolderId = null,
   onClose,
   onSave,
@@ -52,21 +68,31 @@ export const SessionModal: React.FC<SessionModalProps> = ({
   const [trueColor, setTrueColor] = useState(true);
   const [osc52Clipboard, setOsc52Clipboard] = useState(true);
   const [colorScheme, setColorScheme] = useState<string>('');
-  const [autoTunnelId, setAutoTunnelId] = useState<string>('');
+  const [bastionSessionId, setBastionSessionId] = useState<string>('');
+  const [accentColor, setAccentColor] = useState<string>('');
 
   const folderOptions = useMemo(() => flattenFoldersInOrder(folders), [folders]);
+
+  const bastionCandidates = useMemo(
+    () =>
+      sessions.filter(
+        (s) => s.protocol === 'ssh' && s.id !== editingSession?.id
+      ),
+    [sessions, editingSession?.id]
+  );
 
   const inherited = useMemo(
     () => resolveInheritedFromFolder(folderId || null, folders),
     [folderId, folders]
   );
 
-  const inheritedThemeSpec = TERMINAL_THEMES[inherited.colorScheme];
+  const allThemes = useMemo(() => getAllTerminalThemes(customThemes), [customThemes]);
+  const inheritedThemeSpec = resolveTerminalTheme(inherited.colorScheme, customThemes);
   const activePreviewTheme = colorScheme
-    ? TERMINAL_THEMES[colorScheme as TerminalColorSchemeId] || inheritedThemeSpec
+    ? resolveTerminalTheme(colorScheme as TerminalColorSchemeId, customThemes)
     : inheritedThemeSpec;
-  const inheritedTunnel = inherited.autoTunnelId
-    ? tunnels.find((t) => t.id === inherited.autoTunnelId) || null
+  const inheritedBastion = inherited.bastionSessionId
+    ? sessions.find((s) => s.id === inherited.bastionSessionId) || null
     : null;
 
   useEffect(() => {
@@ -85,7 +111,8 @@ export const SessionModal: React.FC<SessionModalProps> = ({
       setTrueColor(editingSession.trueColor);
       setOsc52Clipboard(editingSession.osc52Clipboard);
       setColorScheme(editingSession.colorScheme || '');
-      setAutoTunnelId(editingSession.autoTunnelId || '');
+      setBastionSessionId(editingSession.bastionSessionId || '');
+      setAccentColor(editingSession.accentColor || '');
     } else {
       setName('');
       setFolderId(defaultFolderId || folderOptions[0]?.id || '');
@@ -96,11 +123,12 @@ export const SessionModal: React.FC<SessionModalProps> = ({
       setAuthMethod('ssh-key');
       setKeyPath('~/.ssh/id_ed25519');
       setVaultSecret('');
-      setDefaultPath('/home/deploy');
+      setDefaultPath('');
       setTrueColor(true);
       setOsc52Clipboard(true);
       setColorScheme('');
-      setAutoTunnelId('');
+      setBastionSessionId('');
+      setAccentColor('');
     }
   }, [open, editingSession, defaultFolderId, folderOptions]);
 
@@ -119,14 +147,13 @@ export const SessionModal: React.FC<SessionModalProps> = ({
       username: username.trim() || 'user',
       authMethod,
       keyPath: authMethod === 'ssh-key' ? keyPath.trim() : undefined,
-      defaultPath:
-        defaultPath.trim() ||
-        (protocol === 'powershell' ? 'C:\\Users\\claudio' : '/home/deploy'),
+      defaultPath: defaultPath.trim(),
       termType: 'xterm-256color',
       trueColor,
       osc52Clipboard,
       colorScheme: colorScheme ? (colorScheme as TerminalColorSchemeId) : null,
-      autoTunnelId: autoTunnelId || null,
+      bastionSessionId: protocol === 'ssh' ? bastionSessionId || null : null,
+      accentColor: accentColor || null,
     };
     const secretToStore =
       protocol === 'ssh' &&
@@ -141,7 +168,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-lg max-h-[90vh] flex flex-col bg-[#151922] border border-[#2D374B] rounded-lg overflow-hidden">
+      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-[#151922] border border-[#2D374B] rounded-lg overflow-hidden">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#262E3D] shrink-0">
           <h2 className="text-base font-semibold text-[#E6EDF3]">
             {editingSession ? 'Modifica profilo sessione' : 'Nuova sessione terminale'}
@@ -186,18 +213,10 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                 onChange={(e) => {
                   const next = e.target.value as ProtocolType;
                   setProtocol(next);
-                  if (next === 'powershell') {
-                    setPort(0);
-                    setDefaultPath('C:\\Users\\claudio\\Projects');
-                  } else if (next === 'cmd') {
-                    setPort(0);
-                    setDefaultPath('C:\\Users\\Public');
-                  } else if (next === 'wsl') {
-                    setPort(0);
-                    setDefaultPath('/home/claudio');
-                  } else {
+                  if (next === 'ssh') {
                     setPort(22);
-                    setDefaultPath('/home/deploy');
+                  } else {
+                    setPort(0);
                   }
                 }}
                 className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
@@ -252,6 +271,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                 className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
               >
                 <option value="ssh-key">Chiave privata Ed25519 / RSA</option>
+                <option value="password-prompt">Senza password salvata (chiedi al terminale)</option>
                 <option value="credential-manager">Windows Credential Manager (DPAPI)</option>
                 <option value="portable-vault">Vault Portabile Cifrato (Citrix/FSLogix)</option>
                 <option value="agent">OpenSSH Agent / Pageant</option>
@@ -261,13 +281,19 @@ export const SessionModal: React.FC<SessionModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">Percorso iniziale</span>
+              <span className="text-[#9AA7BC] font-medium">
+                Percorso iniziale <span className="text-[#64748B] font-normal">(opzionale)</span>
+              </span>
               <input
                 type="text"
                 value={defaultPath}
                 onChange={(e) => setDefaultPath(e.target.value)}
-                className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] font-mono"
+                placeholder="es. /var/www"
+                className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] placeholder-[#64748B] font-mono"
               />
+              <span className="block text-[11px] text-[#7D8A9E]">
+                Se non viene inserito, sarà usata la home dell&apos;utente.
+              </span>
             </label>
             {authMethod === 'ssh-key' && (
               <label className="space-y-1.5">
@@ -302,11 +328,11 @@ export const SessionModal: React.FC<SessionModalProps> = ({
               )}
           </div>
 
-          {/* Inheritable Terminal Color Scheme & Auto-Tunnel */}
+          {/* Inheritable Terminal Color Scheme & Bastion / Jump Host */}
           <div className="p-3 bg-[#11151D] border border-[#262E3D] rounded space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-[#C9D4E3]">
-                Aspetto terminale &amp; Tunnel automatico (ereditabili da cartella)
+                Aspetto terminale &amp; Bastion Host (ereditabili da cartella)
               </span>
               <span className="flex items-center gap-1" title={`Anteprima: ${activePreviewTheme.name}`}>
                 {activePreviewTheme.swatchClasses.map((cls, i) => (
@@ -333,36 +359,110 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                       : ''}
                     )
                   </option>
-                  {TERMINAL_THEME_LIST.map((theme) => (
+                  {allThemes.map((theme) => (
                     <option key={theme.id} value={theme.id}>
-                      {theme.name}
+                      {theme.name}{theme.isCustom ? ' (Personalizzato)' : ''}
                     </option>
                   ))}
                 </select>
               </label>
 
               <label className="space-y-1.5">
-                <span className="text-[#9AA7BC] font-medium">Tunnel automatico</span>
+                <span className="text-[#9AA7BC] font-medium">Bastion / Jump Host (ProxyJump)</span>
                 <select
-                  value={autoTunnelId}
-                  onChange={(e) => setAutoTunnelId(e.target.value)}
-                  className="w-full px-2.5 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+                  disabled={protocol !== 'ssh'}
+                  value={bastionSessionId}
+                  onChange={(e) => setBastionSessionId(e.target.value)}
+                  className="w-full px-2.5 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] disabled:opacity-50"
                 >
                   <option value="">
                     Eredita (
-                    {inheritedTunnel
-                      ? `${inheritedTunnel.name} · da "${inherited.autoTunnelSource.label}"`
-                      : 'Nessuno'}
+                    {inheritedBastion && inheritedBastion.id !== editingSession?.id
+                      ? `${inheritedBastion.name} · da "${inherited.bastionSource.label}"`
+                      : 'Connessione diretta'}
                     )
                   </option>
-                  <option value="none">Nessun tunnel (disattiva ereditato)</option>
-                  {tunnels.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name} (:{t.localPort})
+                  <option value="none">Connessione diretta (ignora ereditato)</option>
+                  {bastionCandidates.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.host})
                     </option>
                   ))}
                 </select>
               </label>
+            </div>
+
+            <div className="space-y-1.5 pt-1 border-t border-[#222A39]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[#9AA7BC] font-medium">
+                  Colore identificativo (scheda e pallino elenco)
+                </span>
+                <span className="text-[10.5px] text-[#7D8A9E]">
+                  {accentColor === 'none'
+                    ? 'Nessuno'
+                    : accentColor
+                      ? accentColor
+                      : inherited.accentColor
+                        ? `Eredita da "${inherited.accentColorSource.label}"`
+                        : 'Predefinito'}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAccentColor('')}
+                  className={`px-2 py-1 text-[11px] rounded border cursor-pointer ${
+                    accentColor === ''
+                      ? 'bg-[#1D2535] border-[#4CC2FF] text-white font-medium'
+                      : 'bg-[#0D1016] border-[#262E3D] text-[#9AA7BC] hover:text-white'
+                  }`}
+                >
+                  {inherited.accentColor ? 'Eredita' : 'Nessuno'}
+                </button>
+                {inherited.accentColor && (
+                  <button
+                    type="button"
+                    onClick={() => setAccentColor('none')}
+                    className={`px-2 py-1 text-[11px] rounded border cursor-pointer ${
+                      accentColor === 'none'
+                        ? 'bg-[#1D2535] border-[#4CC2FF] text-white font-medium'
+                        : 'bg-[#0D1016] border-[#262E3D] text-[#9AA7BC] hover:text-white'
+                    }`}
+                  >
+                    Nessuno
+                  </button>
+                )}
+                {ACCENT_COLOR_PRESETS.map((preset) => (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    title={preset.label}
+                    onClick={() => setAccentColor(preset.value)}
+                    className={`w-5 h-5 rounded-full border-2 cursor-pointer transition-transform ${
+                      accentColor.toLowerCase() === preset.value.toLowerCase()
+                        ? 'border-white scale-110'
+                        : 'border-transparent hover:scale-105'
+                    }`}
+                    style={{ backgroundColor: preset.value }}
+                  />
+                ))}
+                <label
+                  title="Scegli colore personalizzato"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#0D1016] border border-[#262E3D] rounded text-[11px] text-[#9AA7BC] hover:text-white cursor-pointer"
+                >
+                  <input
+                    type="color"
+                    value={
+                      accentColor && accentColor !== 'none'
+                        ? accentColor
+                        : inherited.accentColor || '#38BDF8'
+                    }
+                    onChange={(e) => setAccentColor(e.target.value)}
+                    className="w-4 h-4 bg-transparent border-0 p-0 cursor-pointer"
+                  />
+                  <span>Altro</span>
+                </label>
+              </div>
             </div>
           </div>
 
@@ -492,6 +592,7 @@ export const SftpEditorModal: React.FC<SftpEditorModalProps> = ({
 
 interface TunnelModalProps {
   open: boolean;
+  editingTunnel?: SshTunnel | null;
   sshSessions: SessionProfile[];
   citrixRdshMode: boolean;
   onClose: () => void;
@@ -500,6 +601,7 @@ interface TunnelModalProps {
 
 export const TunnelModal: React.FC<TunnelModalProps> = ({
   open,
+  editingTunnel = null,
   sshSessions,
   citrixRdshMode,
   onClose,
@@ -511,17 +613,28 @@ export const TunnelModal: React.FC<TunnelModalProps> = ({
   const [localPort, setLocalPort] = useState(8088);
   const [remoteHost, setRemoteHost] = useState('127.0.0.1');
   const [remotePort, setRemotePort] = useState(8080);
+  const [autoStart, setAutoStart] = useState(false);
 
   useEffect(() => {
-    if (open) {
+    if (!open) return;
+    if (editingTunnel) {
+      setName(editingTunnel.name);
+      setSessionId(editingTunnel.sessionId || sshSessions[0]?.id || '');
+      setType(editingTunnel.type);
+      setLocalPort(editingTunnel.localPort);
+      setRemoteHost(editingTunnel.type === 'dynamic' ? '127.0.0.1' : editingTunnel.remoteHost);
+      setRemotePort(editingTunnel.remotePort || 8080);
+      setAutoStart(Boolean(editingTunnel.autoStart));
+    } else {
       setName('');
       setSessionId(sshSessions[0]?.id || '');
       setType('local');
       setLocalPort(8088);
       setRemoteHost('127.0.0.1');
       setRemotePort(8080);
+      setAutoStart(false);
     }
-  }, [open, sshSessions]);
+  }, [open, editingTunnel, sshSessions]);
 
   if (!open) return null;
 
@@ -532,16 +645,17 @@ export const TunnelModal: React.FC<TunnelModalProps> = ({
     const validRemote =
       type === 'dynamic' ? 0 : Math.min(65535, Math.max(1, Number(remotePort) || 8080));
     onSave({
-      id: `tun-${Date.now()}`,
+      id: editingTunnel?.id || `tun-${Date.now()}`,
       name: name.trim(),
       sessionId,
       type,
       localPort: validLocal,
       remoteHost: type === 'dynamic' ? 'dynamic' : remoteHost.trim() || '127.0.0.1',
       remotePort: validRemote,
-      active: true,
-      ephemeralPort: 50000 + (validLocal % 9000),
-      transferredKb: 0,
+      autoStart,
+      active: editingTunnel ? editingTunnel.active : false,
+      ephemeralPort: editingTunnel?.ephemeralPort ?? 50000 + (validLocal % 9000),
+      transferredKb: editingTunnel?.transferredKb ?? 0,
     });
     onClose();
   };
@@ -551,7 +665,7 @@ export const TunnelModal: React.FC<TunnelModalProps> = ({
       <div className="w-full max-w-md bg-[#151922] border border-[#2D374B] rounded-lg overflow-hidden">
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#262E3D]">
           <h2 className="text-base font-semibold text-[#E6EDF3]">
-            Nuovo Tunnel SSH
+            {editingTunnel ? 'Modifica Tunnel SSH' : 'Nuovo Tunnel SSH'}
           </h2>
           <button
             type="button"
@@ -643,6 +757,23 @@ export const TunnelModal: React.FC<TunnelModalProps> = ({
             </label>
           </div>
 
+          <label className="flex items-start gap-2.5 p-2.5 bg-[#11151D] border border-[#262E3D] rounded cursor-pointer">
+            <input
+              type="checkbox"
+              checked={autoStart}
+              onChange={(e) => setAutoStart(e.target.checked)}
+              className="accent-[#4CC2FF] mt-0.5"
+            />
+            <span className="space-y-0.5">
+              <span className="block text-[#E6EDF3] font-medium">
+                Avvio automatico (Autostart)
+              </span>
+              <span className="block text-[11px] text-[#8B98AD]">
+                Avvia automaticamente questo tunnel appena la sessione SSH associata si connette.
+              </span>
+            </span>
+          </label>
+
           {citrixRdshMode && (
             <div className="p-2.5 bg-[#1C222E] border border-[#F59E0B]/40 rounded text-[11px] text-[#FBBF24]">
               In modalità Citrix/RDSH la porta locale verrà allocata dinamicamente su porta effimera per prevenire conflitti con altri utenti connessi allo stesso Terminal Server.
@@ -661,7 +792,7 @@ export const TunnelModal: React.FC<TunnelModalProps> = ({
               type="submit"
               className="px-4 py-2 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold text-xs rounded cursor-pointer"
             >
-              Crea e avvia tunnel
+              {editingTunnel ? 'Salva modifiche' : 'Salva tunnel'}
             </button>
           </div>
         </form>
@@ -675,14 +806,17 @@ interface FolderModalProps {
   editingFolder: SessionFolder | null;
   defaultParentId: string | null;
   folders: SessionFolder[];
+  sessions: SessionProfile[];
   tunnels: SshTunnel[];
+  customThemes?: CustomTerminalTheme[];
   onClose: () => void;
   onSave: (folder: {
     id?: string;
     name: string;
     parentId: string | null;
     colorScheme: TerminalColorSchemeId | null;
-    autoTunnelId: string | null;
+    bastionSessionId: string | null;
+    accentColor: string | null;
   }) => void;
 }
 
@@ -691,14 +825,22 @@ export const FolderModal: React.FC<FolderModalProps> = ({
   editingFolder,
   defaultParentId,
   folders,
+  sessions,
   tunnels,
+  customThemes = [],
   onClose,
   onSave,
 }) => {
   const [name, setName] = useState('');
   const [parentId, setParentId] = useState<string>('');
   const [colorScheme, setColorScheme] = useState<string>('');
-  const [autoTunnelId, setAutoTunnelId] = useState<string>('');
+  const [bastionSessionId, setBastionSessionId] = useState<string>('');
+  const [accentColor, setAccentColor] = useState<string>('');
+
+  const sshSessions = useMemo(
+    () => sessions.filter((s) => s.protocol === 'ssh'),
+    [sessions]
+  );
 
   const forbiddenParentIds = useMemo(
     () =>
@@ -713,12 +855,13 @@ export const FolderModal: React.FC<FolderModalProps> = ({
     [parentId, folders]
   );
 
-  const inheritedTheme = TERMINAL_THEMES[inherited.colorScheme];
+  const allThemes = useMemo(() => getAllTerminalThemes(customThemes), [customThemes]);
+  const inheritedTheme = resolveTerminalTheme(inherited.colorScheme, customThemes);
   const activePreviewTheme = colorScheme
-    ? TERMINAL_THEMES[colorScheme as TerminalColorSchemeId] || inheritedTheme
+    ? resolveTerminalTheme(colorScheme as TerminalColorSchemeId, customThemes)
     : inheritedTheme;
-  const inheritedTunnel = inherited.autoTunnelId
-    ? tunnels.find((t) => t.id === inherited.autoTunnelId) || null
+  const inheritedBastion = inherited.bastionSessionId
+    ? sessions.find((s) => s.id === inherited.bastionSessionId) || null
     : null;
 
   useEffect(() => {
@@ -727,12 +870,14 @@ export const FolderModal: React.FC<FolderModalProps> = ({
       setName(editingFolder.name);
       setParentId(editingFolder.parentId || '');
       setColorScheme(editingFolder.colorScheme || '');
-      setAutoTunnelId(editingFolder.autoTunnelId || '');
+      setBastionSessionId(editingFolder.bastionSessionId || '');
+      setAccentColor(editingFolder.accentColor || '');
     } else {
       setName('');
       setParentId(defaultParentId || '');
       setColorScheme('');
-      setAutoTunnelId('');
+      setBastionSessionId('');
+      setAccentColor('');
     }
   }, [open, editingFolder, defaultParentId]);
 
@@ -746,7 +891,8 @@ export const FolderModal: React.FC<FolderModalProps> = ({
       name: name.trim(),
       parentId: parentId || null,
       colorScheme: colorScheme ? (colorScheme as TerminalColorSchemeId) : null,
-      autoTunnelId: autoTunnelId || null,
+      bastionSessionId: bastionSessionId || null,
+      accentColor: accentColor || null,
     });
     onClose();
   };
@@ -821,9 +967,9 @@ export const FolderModal: React.FC<FolderModalProps> = ({
                     : ''}
                   )
                 </option>
-                {TERMINAL_THEME_LIST.map((theme) => (
+                {allThemes.map((theme) => (
                   <option key={theme.id} value={theme.id}>
-                    {theme.name}
+                    {theme.name}{theme.isCustom ? ' (Personalizzato)' : ''}
                   </option>
                 ))}
               </select>
@@ -831,28 +977,61 @@ export const FolderModal: React.FC<FolderModalProps> = ({
 
             <label className="block space-y-1.5">
               <span className="text-[#9AA7BC] font-medium">
-                Tunnel automatico alla connessione
+                Bastion / Jump Host (ProxyJump)
               </span>
               <select
-                value={autoTunnelId}
-                onChange={(e) => setAutoTunnelId(e.target.value)}
+                value={bastionSessionId}
+                onChange={(e) => setBastionSessionId(e.target.value)}
                 className="w-full px-2.5 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
               >
                 <option value="">
                   Eredita (
-                  {inheritedTunnel
-                    ? `${inheritedTunnel.name} · da "${inherited.autoTunnelSource.label}"`
-                    : 'Nessuno'}
+                  {inheritedBastion
+                    ? `${inheritedBastion.name} · da "${inherited.bastionSource.label}"`
+                    : 'Connessione diretta'}
                   )
                 </option>
-                <option value="none">Nessun tunnel (disattiva ereditato)</option>
-                {tunnels.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name} (:{t.localPort})
+                <option value="none">Connessione diretta (ignora ereditato)</option>
+                {sshSessions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name} ({s.host})
                   </option>
                 ))}
               </select>
             </label>
+
+            <div className="space-y-1.5">
+              <span className="text-[#9AA7BC] font-medium block">
+                Colore identificativo (ereditato dalle sessioni)
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAccentColor('')}
+                  className={`px-2 py-1 text-[11px] rounded border cursor-pointer ${
+                    accentColor === ''
+                      ? 'bg-[#1D2535] border-[#4CC2FF] text-white font-medium'
+                      : 'bg-[#0D1016] border-[#262E3D] text-[#9AA7BC] hover:text-white'
+                  }`}
+                >
+                  {inherited.accentColor ? 'Eredita' : 'Nessuno'}
+                </button>
+                {ACCENT_COLOR_PRESETS.map((preset) => (
+                  <button
+                    key={preset.value}
+                    type="button"
+                    title={preset.label}
+                    onClick={() => setAccentColor(preset.value)}
+                    className={`w-5 h-5 rounded-full border-2 cursor-pointer transition-transform ${
+                      accentColor.toLowerCase() === preset.value.toLowerCase()
+                        ? 'border-white scale-110'
+                        : 'border-transparent hover:scale-105'
+                    }`}
+                    style={{ backgroundColor: preset.value }}
+                  />
+                ))}
+              </div>
+            </div>
           </div>
 
           <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#262E3D]">

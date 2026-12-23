@@ -11,6 +11,7 @@ import {
   Download,
   FolderPlus,
   Link2,
+  LoaderCircle,
   Pencil,
   Play,
   Plug,
@@ -42,6 +43,7 @@ import {
   SshTunnel,
   TerminalPane,
   TransferJob,
+  SftpLoadState,
   VirtualFileNode,
 } from '../types';
 import { TERMINAL_THEMES } from '../data/terminalThemes';
@@ -60,6 +62,7 @@ interface SidebarPanelProps {
   activeSession?: SessionProfile;
   hostFsMap: HostFileSystems;
   liveSftpChildren?: VirtualFileNode[] | null;
+  sftpLoadState: SftpLoadState;
   sftpPath: string;
   onChangeSftpPath: (newPath: string, syncTerminal: boolean) => void;
   onOpenSftpFile: (sessionId: string, fullPath: string, node: VirtualFileNode) => void;
@@ -70,6 +73,7 @@ interface SidebarPanelProps {
   transferJobs: TransferJob[];
   tunnels: SshTunnel[];
   onToggleTunnel: (id: string) => void;
+  onEditTunnel: (tunnel: SshTunnel) => void;
   onDeleteTunnel: (id: string) => void;
   onOpenNewTunnelModal: () => void;
   macros: MacroItem[];
@@ -81,6 +85,7 @@ interface SidebarPanelProps {
   onRunMacro: (macro: MacroItem) => void;
   onDeleteMacro: (id: string) => void;
   onOpenSessionTab: (session: SessionProfile) => void;
+  onOpenSessionNewTab: (session: SessionProfile) => void;
   onOpenSessionSplit: (session: SessionProfile) => void;
   onEditSession: (session: SessionProfile) => void;
   onDeleteSession: (id: string) => void;
@@ -117,6 +122,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
   activeSession,
   hostFsMap,
   liveSftpChildren,
+  sftpLoadState,
   sftpPath,
   onChangeSftpPath,
   onOpenSftpFile,
@@ -127,6 +133,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
   transferJobs,
   tunnels,
   onToggleTunnel,
+  onEditTunnel,
   onDeleteTunnel,
   onOpenNewTunnelModal,
   macros,
@@ -138,6 +145,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
   onRunMacro,
   onDeleteMacro,
   onOpenSessionTab,
+  onOpenSessionNewTab,
   onOpenSessionSplit,
   onEditSession,
   onDeleteSession,
@@ -226,8 +234,8 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
     const isCurrent = activeSession?.id === sess.id;
     const resolved = resolveSessionSettings(sess, folders);
     const themeSpec = TERMINAL_THEMES[resolved.colorScheme];
-    const resolvedTunnel = resolved.autoTunnelId
-      ? tunnels.find((t) => t.id === resolved.autoTunnelId) || null
+    const resolvedBastion = resolved.bastionSessionId
+      ? sessions.find((s) => s.id === resolved.bastionSessionId) || null
       : null;
 
     const hostLabel =
@@ -242,7 +250,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
     const rowTooltip = `${sess.name} · ${sess.protocol.toUpperCase()} ${
       sess.username ? `${sess.username}@` : ''
     }${sess.host}${sess.port > 0 ? `:${sess.port}` : ''} · Tema: ${themeSpec.name}${
-      resolvedTunnel ? ` · Tunnel: ${resolvedTunnel.name}` : ''
+      resolvedBastion ? ` · Bastion: ${resolvedBastion.name}` : ''
     }`;
 
     return (
@@ -268,12 +276,15 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
           >
             {sess.name}
           </span>
-          <span
-            title={`Tema: ${themeSpec.name}`}
-            className={`w-1.5 h-1.5 rounded-full shrink-0 ${themeSpec.swatchClasses[1]}`}
-          />
-          {resolvedTunnel && (
-            <span title={`Tunnel auto: ${resolvedTunnel.name}`} className="shrink-0">
+          {resolved.accentColor && (
+            <span
+              title={`Colore identificativo: ${resolved.accentColor}`}
+              className="w-2 h-2 rounded-full shrink-0"
+              style={{ backgroundColor: resolved.accentColor }}
+            />
+          )}
+          {resolvedBastion && (
+            <span title={`Bastion Host: ${resolvedBastion.name}`} className="shrink-0">
               <Link2 className="w-2.5 h-2.5 text-[#FBBF24]" />
             </span>
           )}
@@ -285,6 +296,14 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
         </span>
 
         <div className="hidden group-hover:flex group-focus-within:flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => onOpenSessionNewTab(sess)}
+            title="Apri nuova scheda per questa sessione"
+            className="p-0.5 text-[#8B98AD] hover:text-[#4ADE80] rounded hover:bg-[#252E40] cursor-pointer"
+          >
+            <Plus className="w-3 h-3" />
+          </button>
           <button
             type="button"
             onClick={() => onOpenSessionSplit(sess)}
@@ -333,9 +352,9 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
           const explicitTheme = folder.colorScheme
             ? TERMINAL_THEMES[folder.colorScheme]
             : null;
-          const explicitTunnel =
-            folder.autoTunnelId && folder.autoTunnelId !== 'none'
-              ? tunnels.find((t) => t.id === folder.autoTunnelId) || null
+          const explicitBastion =
+            folder.bastionSessionId && folder.bastionSessionId !== 'none'
+              ? sessions.find((s) => s.id === folder.bastionSessionId) || null
               : null;
 
           return (
@@ -376,15 +395,16 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                   >
                     {folder.name}
                   </span>
-                  {explicitTheme && (
+                  {folder.accentColor && folder.accentColor !== 'none' && (
                     <span
-                      title={`Schema colori cartella: ${explicitTheme.name} (ereditato)`}
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${explicitTheme.swatchClasses[1]}`}
+                      title={`Colore identificativo cartella: ${folder.accentColor}`}
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: folder.accentColor }}
                     />
                   )}
-                  {explicitTunnel && (
+                  {explicitBastion && (
                     <span
-                      title={`Tunnel automatico cartella: ${explicitTunnel.name}`}
+                      title={`Bastion Host cartella: ${explicitBastion.name}`}
                       className="shrink-0"
                     >
                       <Link2 className="w-2.5 h-2.5 text-[#FBBF24]" />
@@ -759,7 +779,10 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
               </div>
 
               {/* Remote File List (Compact Single-Line Rows, Directories First) */}
-              <div className="flex-1 overflow-y-auto px-1 py-1 space-y-px">
+              <div
+                className="flex-1 overflow-y-auto px-1 py-1 space-y-px"
+                aria-busy={sftpLoadState !== 'idle'}
+              >
                 {sftpPath !== '/' && (
                   <button
                     type="button"
@@ -775,7 +798,21 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                   </button>
                 )}
 
-                {(currentSftpNode?.children || []).length === 0 ? (
+                {sftpLoadState === 'slow' ? (
+                  <div
+                    role="status"
+                    className="flex flex-col items-center gap-2 p-5 text-xs text-[#8B98AD] text-center"
+                  >
+                    <LoaderCircle className="w-5 h-5 text-[#4CC2FF] animate-spin" />
+                    <span className="max-w-full break-words">
+                      Apertura di{' '}
+                      <span className="font-mono text-[#CBD5E1]">
+                        {sftpPath.split('/').filter(Boolean).pop() || '/'}
+                      </span>
+                      …
+                    </span>
+                  </div>
+                ) : (currentSftpNode?.children || []).length === 0 ? (
                   <div className="p-4 text-xs text-[#7D8A9E] text-center">
                     Cartella remota vuota.
                   </div>
@@ -794,7 +831,10 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                       return (
                         <div
                           key={item.name}
-                          className="group h-[25px] flex items-center justify-between gap-1 px-1.5 rounded-xs hover:bg-[#1A2130]"
+                          // In caricamento l'elenco è ancora quello della cartella precedente: niente clic
+                          className={`group h-[25px] flex items-center justify-between gap-1 px-1.5 rounded-xs hover:bg-[#1A2130] ${
+                            sftpLoadState === 'idle' ? '' : 'pointer-events-none'
+                          }`}
                         >
                           <button
                             type="button"
@@ -949,8 +989,18 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-xs font-medium text-[#E6EDF3] truncate">
-                          {t.name}
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-xs font-medium text-[#E6EDF3] truncate">
+                            {t.name}
+                          </span>
+                          {t.autoStart && (
+                            <span
+                              title="Avvio automatico all'apertura della sessione SSH"
+                              className="px-1 py-px text-[9.5px] font-semibold uppercase tracking-wide rounded bg-[#162736] text-[#4CC2FF] border border-[#4CC2FF]/35 shrink-0"
+                            >
+                              Auto
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-[#7D8A9E] truncate">
                           {t.type === 'local'
@@ -958,18 +1008,24 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                             : t.type === 'remote'
                               ? 'Remote (-R)'
                               : 'SOCKS5 (-D)'}{' '}
-                          · {bastion?.name || 'Bastion'}
+                          · {bastion?.name || 'SSH'}
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => onToggleTunnel(t.id)}
-                        className={`px-2 py-0.5 text-[11px] font-medium rounded border cursor-pointer shrink-0 ${
+                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-medium rounded border cursor-pointer shrink-0 ${
                           t.active
                             ? 'bg-[#14291E] border-[#22C55E]/50 text-[#4ADE80]'
                             : 'bg-[#1C222E] border-[#2D374B] text-[#9AA7BC] hover:text-white'
                         }`}
                       >
+                        {t.active && (
+                          <span
+                            className="w-1.5 h-1.5 rounded-full bg-[#4ADE80] shrink-0"
+                            title="Keepalive SSH attivo ogni 15s"
+                          />
+                        )}
                         {t.active ? 'Attivo' : 'Avvia'}
                       </button>
                     </div>
@@ -985,12 +1041,27 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                     </div>
 
                     <div className="flex items-center justify-between text-[11px] text-[#7D8A9E]">
-                      <span className="font-mono tabular-nums">
-                        {envProfile.citrixRdshMode && t.ephemeralPort
-                          ? `Effimera (orig. ${t.localPort})`
-                          : `${t.transferredKb} KB`}
+                      <span className="font-mono tabular-nums truncate">
+                        {t.active ? (
+                          <>
+                            {t.activeConnections ?? 0} conn · {t.transferredKb} KB
+                            {t.dedicatedSsh ? ' · SSH ad-hoc' : ''}
+                          </>
+                        ) : envProfile.citrixRdshMode && t.ephemeralPort ? (
+                          `Effimera (orig. ${t.localPort})`
+                        ) : (
+                          `${t.transferredKb} KB`
+                        )}
                       </span>
                       <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onEditTunnel(t)}
+                          title="Modifica tunnel"
+                          className="p-1 text-[#8B98AD] hover:text-[#E6EDF3] cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
                         <button
                           type="button"
                           onClick={() => handleCopyTunnelCli(t)}

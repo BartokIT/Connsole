@@ -8,7 +8,7 @@ import {
   Search,
   Square,
 } from 'lucide-react';
-import appLogo from '../assets/images/conduit_app_logo_1797872520961.jpg';
+import appLogo from '../assets/images/connsole-logo.png';
 import {
   buildBlueprintMarkdown,
   CITRIX_CHECKLIST,
@@ -159,7 +159,7 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
                 src={appLogo}
                 alt="Logo Connsole"
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover scale-[1.28]"
+                className="w-full h-full object-contain p-1"
               />
             </span>
             <div className="min-w-0 space-y-0.5">

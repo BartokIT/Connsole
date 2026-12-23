@@ -1,18 +1,83 @@
 import type { ITheme } from '@xterm/xterm';
-import { TerminalColorSchemeId, TerminalLineTone } from '../types';
+import {
+  AppSettings,
+  CustomTerminalTheme,
+  TerminalColorSchemeId,
+  TerminalLineTone,
+} from '../types';
 
 export interface TerminalThemeSpec {
   id: TerminalColorSchemeId;
   name: string;
   description: string;
+  isCustom?: boolean;
   swatchClasses: [string, string, string];
+  swatchHex?: [string, string, string];
   bgClass: string;
   headerBgClass: string;
-  borderActiveClass: string;
   promptClass: string;
   toneClasses: Record<TerminalLineTone, string>;
   xtermTheme: ITheme;
 }
+
+export interface TerminalFontOption {
+  id: string;
+  label: string;
+  cssFamily: string;
+}
+
+export const TERMINAL_FONT_PRESETS: TerminalFontOption[] = [
+  {
+    id: 'jetbrains',
+    label: 'JetBrains Mono',
+    cssFamily: '"JetBrains Mono", "Cascadia Mono", Consolas, monospace',
+  },
+  {
+    id: 'cascadia',
+    label: 'Cascadia Mono (Windows 11)',
+    cssFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
+  },
+  {
+    id: 'consolas',
+    label: 'Consolas',
+    cssFamily: 'Consolas, "Courier New", monospace',
+  },
+  {
+    id: 'firacode',
+    label: 'Fira Code',
+    cssFamily: '"Fira Code", "Cascadia Mono", Consolas, monospace',
+  },
+  {
+    id: 'hack',
+    label: 'Hack',
+    cssFamily: 'Hack, Consolas, monospace',
+  },
+  {
+    id: 'ubuntu',
+    label: 'Ubuntu Mono',
+    cssFamily: '"Ubuntu Mono", Consolas, monospace',
+  },
+  {
+    id: 'lucida',
+    label: 'Lucida Console',
+    cssFamily: '"Lucida Console", Consolas, monospace',
+  },
+  {
+    id: 'courier',
+    label: 'Courier New',
+    cssFamily: '"Courier New", Courier, monospace',
+  },
+];
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  proxyMode: 'system',
+  manualHttpProxy: '',
+  manualHttpsProxy: '',
+  manualNoProxy: 'localhost,127.0.0.1',
+  terminalFontFamily: TERMINAL_FONT_PRESETS[0].cssFamily,
+  terminalFontSize: 13,
+  terminalLineHeight: 1.35,
+};
 
 export const TERMINAL_THEMES: Record<TerminalColorSchemeId, TerminalThemeSpec> = {
   'windows-dark': {
@@ -22,7 +87,6 @@ export const TERMINAL_THEMES: Record<TerminalColorSchemeId, TerminalThemeSpec> =
     swatchClasses: ['bg-[#0A0D12]', 'bg-[#4CC2FF]', 'bg-[#4ADE80]'],
     bgClass: 'bg-[#0A0D12]',
     headerBgClass: 'bg-[#151922]',
-    borderActiveClass: 'border-[#4CC2FF]/75',
     promptClass: 'text-[#4CC2FF]',
     toneClasses: {
       default: 'text-[#D8E1EB]',
@@ -66,7 +130,6 @@ export const TERMINAL_THEMES: Record<TerminalColorSchemeId, TerminalThemeSpec> =
     swatchClasses: ['bg-[#160B0F]', 'bg-[#FB7185]', 'bg-[#FBBF24]'],
     bgClass: 'bg-[#160B0F]',
     headerBgClass: 'bg-[#221117]',
-    borderActiveClass: 'border-[#FB7185]/80',
     promptClass: 'text-[#FB7185]',
     toneClasses: {
       default: 'text-[#F3E5E8]',
@@ -110,7 +173,6 @@ export const TERMINAL_THEMES: Record<TerminalColorSchemeId, TerminalThemeSpec> =
     swatchClasses: ['bg-[#151B24]', 'bg-[#88C0D0]', 'bg-[#A3BE8C]'],
     bgClass: 'bg-[#151B24]',
     headerBgClass: 'bg-[#1D2533]',
-    borderActiveClass: 'border-[#88C0D0]/80',
     promptClass: 'text-[#88C0D0]',
     toneClasses: {
       default: 'text-[#D8DEE9]',
@@ -154,7 +216,6 @@ export const TERMINAL_THEMES: Record<TerminalColorSchemeId, TerminalThemeSpec> =
     swatchClasses: ['bg-[#171825]', 'bg-[#BD93F9]', 'bg-[#50FA7B]'],
     bgClass: 'bg-[#171825]',
     headerBgClass: 'bg-[#212336]',
-    borderActiveClass: 'border-[#BD93F9]/80',
     promptClass: 'text-[#BD93F9]',
     toneClasses: {
       default: 'text-[#F8F8F2]',
@@ -198,7 +259,6 @@ export const TERMINAL_THEMES: Record<TerminalColorSchemeId, TerminalThemeSpec> =
     swatchClasses: ['bg-[#00222B]', 'bg-[#2AA198]', 'bg-[#B58900]'],
     bgClass: 'bg-[#00222B]',
     headerBgClass: 'bg-[#06303B]',
-    borderActiveClass: 'border-[#2AA198]/80',
     promptClass: 'text-[#2AA198]',
     toneClasses: {
       default: 'text-[#C6D4D6]',
@@ -242,7 +302,6 @@ export const TERMINAL_THEMES: Record<TerminalColorSchemeId, TerminalThemeSpec> =
     swatchClasses: ['bg-[#19181E]', 'bg-[#FFD866]', 'bg-[#A9DC76]'],
     bgClass: 'bg-[#19181E]',
     headerBgClass: 'bg-[#24222B]',
-    borderActiveClass: 'border-[#FFD866]/80',
     promptClass: 'text-[#FFD866]',
     toneClasses: {
       default: 'text-[#F2F0F5]',
@@ -285,6 +344,82 @@ export const TERMINAL_THEME_LIST: TerminalThemeSpec[] = Object.values(TERMINAL_T
 
 export const DEFAULT_TERMINAL_THEME_ID: TerminalColorSchemeId = 'windows-dark';
 
-export function getXtermTheme(themeId: TerminalColorSchemeId): ITheme {
-  return (TERMINAL_THEMES[themeId] ?? TERMINAL_THEMES[DEFAULT_TERMINAL_THEME_ID]).xtermTheme;
+export function buildThemeSpecFromCustom(custom: CustomTerminalTheme): TerminalThemeSpec {
+  return {
+    id: custom.id,
+    name: custom.name,
+    description: custom.description || 'Schema personalizzato',
+    isCustom: true,
+    swatchClasses: ['bg-[#0A0D12]', 'bg-[#4CC2FF]', 'bg-[#4ADE80]'],
+    swatchHex: [custom.background, custom.cursor, custom.green],
+    bgClass: 'bg-[#0A0D12]',
+    headerBgClass: 'bg-[#151922]',
+    promptClass: 'text-[#4CC2FF]',
+    toneClasses: {
+      default: 'text-[#D8E1EB]',
+      prompt: 'text-white font-medium',
+      info: 'text-[#7DD3FC]',
+      success: 'text-[#4ADE80]',
+      warning: 'text-[#FBBF24]',
+      error: 'text-[#F87171]',
+      muted: 'text-[#7D8A9E]',
+      accent: 'text-[#4CC2FF]',
+    },
+    xtermTheme: {
+      background: custom.background,
+      foreground: custom.foreground,
+      cursor: custom.cursor,
+      cursorAccent: custom.background,
+      selectionBackground: custom.selectionBackground,
+      selectionForeground: '#FFFFFF',
+      black: custom.background,
+      red: custom.red,
+      green: custom.green,
+      yellow: custom.yellow,
+      blue: custom.blue,
+      magenta: custom.magenta,
+      cyan: custom.cyan,
+      white: custom.foreground,
+      brightBlack: '#64748B',
+      brightRed: custom.red,
+      brightGreen: custom.green,
+      brightYellow: custom.yellow,
+      brightBlue: custom.blue,
+      brightMagenta: custom.magenta,
+      brightCyan: custom.cyan,
+      brightWhite: '#FFFFFF',
+    },
+  };
+}
+
+export function getAllTerminalThemes(
+  customThemes: CustomTerminalTheme[] = []
+): TerminalThemeSpec[] {
+  return [
+    ...TERMINAL_THEME_LIST,
+    ...customThemes.map(buildThemeSpecFromCustom),
+  ];
+}
+
+export function resolveTerminalTheme(
+  themeId: TerminalColorSchemeId | null | undefined,
+  customThemes: CustomTerminalTheme[] = []
+): TerminalThemeSpec {
+  if (themeId) {
+    if (TERMINAL_THEMES[themeId]) {
+      return TERMINAL_THEMES[themeId];
+    }
+    const foundCustom = customThemes.find((t) => t.id === themeId);
+    if (foundCustom) {
+      return buildThemeSpecFromCustom(foundCustom);
+    }
+  }
+  return TERMINAL_THEMES[DEFAULT_TERMINAL_THEME_ID];
+}
+
+export function getXtermTheme(
+  themeId: TerminalColorSchemeId,
+  customThemes: CustomTerminalTheme[] = []
+): ITheme {
+  return resolveTerminalTheme(themeId, customThemes).xtermTheme;
 }

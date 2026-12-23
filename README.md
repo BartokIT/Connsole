@@ -90,7 +90,7 @@ Tutte le scorciatoie applicative sono confinate su `Ctrl+Shift+*` per lasciare l
 
 ## Installazione rapida (Windows 11 x64)
 
-1. Scarica `Connsole-v0.1.0-windows-x64.zip` dalla pagina [Releases](https://github.com/BartokIT/Connsole/releases/latest).
+1. Scarica `Connsole-v0.1.13-windows-x64.zip` dalla pagina [Releases](https://github.com/BartokIT/Connsole/releases/latest).
 2. Estrai l'archivio in una cartella a piacere (mantieni `Connsole.exe` e `WebView2Loader.dll` insieme).
 3. Avvia **`Connsole.exe`** (WebView2 è già preinstallato su Windows 11).
 

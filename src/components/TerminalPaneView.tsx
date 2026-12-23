@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckSquare,
+  RotateCw,
   Search,
   Square,
 } from 'lucide-react';
@@ -14,15 +15,25 @@ import {
   TERMINAL_THEMES,
   TerminalThemeSpec,
 } from '../data/terminalThemes';
-import { isTauriRuntime } from '../lib/tauriBridge';
+import { isTauriRuntime, ProxyEnvConfig } from '../lib/tauriBridge';
 import { findNodeByPath } from '../utils/shellEngine';
 import { XtermCanvas, XtermCanvasHandle } from './XtermCanvas';
 
 interface TerminalPaneViewProps {
   pane: TerminalPane;
   session: SessionProfile;
+  bastionSession?: SessionProfile | null;
+  bastionSourceLabel?: string;
   themeSpec?: TerminalThemeSpec;
+  /** Colore identificativo della sessione, usato per il bordo del pannello attivo */
+  accentColor: string;
+  /** Il pannello tocca la barra dei tab: il bordo superiore è la linea della barra stessa */
+  joinedToTab?: boolean;
   themeSourceLabel?: string;
+  fontFamily?: string;
+  fontSize?: number;
+  lineHeight?: number;
+  proxyEnv?: ProxyEnvConfig | null;
   autoTunnel?: SshTunnel | null;
   autoTunnelSourceLabel?: string;
   hostFs?: VirtualFileNode;
@@ -433,8 +444,16 @@ function TextualInteractiveScreen({
 export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
   pane,
   session,
+  bastionSession,
+  bastionSourceLabel,
   themeSpec = TERMINAL_THEMES['windows-dark'],
+  accentColor,
+  joinedToTab = false,
   themeSourceLabel,
+  fontFamily,
+  fontSize,
+  lineHeight,
+  proxyEnv,
   autoTunnel,
   autoTunnelSourceLabel,
   hostFs,
@@ -532,9 +551,10 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
   return (
     <div
       onMouseDown={onFocus}
-      className={`flex flex-col h-full min-h-0 ${themeSpec.bgClass} border rounded-md overflow-hidden ${
-        isActive ? themeSpec.borderActiveClass : 'border-[#262E3D]'
+      className={`flex flex-col h-full min-h-0 ${themeSpec.bgClass} border border-[#262E3D] overflow-hidden ${
+        joinedToTab ? 'border-t-0 rounded-b-md' : 'rounded-md'
       }`}
+      style={isActive ? { borderColor: accentColor } : undefined}
     >
       {/* Clean single-line Pane Header */}
       <div
@@ -568,7 +588,22 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
             {session.protocol.toUpperCase()} {session.host}
             {session.port > 0 ? `:${session.port}` : ''}
           </span>
-          {autoTunnel && (
+          {bastionSession && (
+            <>
+              <span className="text-[#566378]" aria-hidden="true">·</span>
+              <span
+                title={
+                  bastionSourceLabel
+                    ? `Bastion / Jump Host (${bastionSourceLabel}): ${bastionSession.username}@${bastionSession.host}`
+                    : `Bastion / Jump Host: ${bastionSession.username}@${bastionSession.host}`
+                }
+                className="text-[#FBBF24] font-mono text-[11px] truncate"
+              >
+                via {bastionSession.name}
+              </span>
+            </>
+          )}
+          {!bastionSession && autoTunnel && (
             <>
               <span className="text-[#566378]" aria-hidden="true">·</span>
               <span
@@ -622,6 +657,16 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
+          {useNativeConpty && session.protocol === 'ssh' && (
+            <button
+              type="button"
+              onClick={() => xtermRef.current?.reconnect()}
+              title="Riconnetti sessione SSH"
+              className="p-1 rounded text-[#8B98AD] hover:text-[#4CC2FF] hover:bg-[#232B3A] cursor-pointer"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -725,7 +770,13 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
           <XtermCanvas
             ref={xtermRef}
             session={session}
+            bastionSession={bastionSession}
             themeSpec={themeSpec}
+            fontFamily={fontFamily}
+            fontSize={fontSize}
+            lineHeight={lineHeight}
+            proxyEnv={proxyEnv}
+            reconnectSeq={pane.reconnectSeq}
             citrixRdshMode={citrixRdshMode}
             allowOsc52Clipboard={allowOsc52Clipboard}
             initialCommand={pane.initialCommand}

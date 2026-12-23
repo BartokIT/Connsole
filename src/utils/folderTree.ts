@@ -5,6 +5,9 @@ import {
 } from '../types';
 import { DEFAULT_TERMINAL_THEME_ID } from '../data/terminalThemes';
 
+/** Colore usato per tab e bordo quando né la sessione né le cartelle ne definiscono uno */
+export const DEFAULT_SESSION_ACCENT = '#4CC2FF';
+
 export interface FlattenedFolderOption {
   id: string;
   name: string;
@@ -84,11 +87,17 @@ export interface ResolvedSettings {
   /** null means no tunnel will be used */
   autoTunnelId: string | null;
   autoTunnelSource: SettingSource;
+  /** null means direct SSH connection (no bastion/jump host) */
+  bastionSessionId: string | null;
+  bastionSource: SettingSource;
+  /** null means no custom identifying accent color */
+  accentColor: string | null;
+  accentColorSource: SettingSource;
 }
 
 /**
  * Walks up from `startFolderId` through parent folders to resolve inherited
- * colorScheme and autoTunnelId values.
+ * colorScheme, autoTunnelId, bastionSessionId, and accentColor values.
  */
 export function resolveInheritedFromFolder(
   startFolderId: string | null,
@@ -102,6 +111,12 @@ export function resolveInheritedFromFolder(
 
   let autoTunnelRaw: string | null = null;
   let autoTunnelSource: SettingSource = { kind: 'default', label: 'Nessuno' };
+
+  let bastionRaw: string | null = null;
+  let bastionSource: SettingSource = { kind: 'default', label: 'Connessione diretta' };
+
+  let accentRaw: string | null = null;
+  let accentColorSource: SettingSource = { kind: 'default', label: 'Nessuno' };
 
   let cur = startFolderId;
   while (cur && !visited.has(cur)) {
@@ -117,7 +132,15 @@ export function resolveInheritedFromFolder(
       autoTunnelRaw = node.autoTunnelId;
       autoTunnelSource = { kind: 'folder', label: node.name };
     }
-    if (colorScheme && autoTunnelRaw !== null) break;
+    if (bastionRaw === null && node.bastionSessionId) {
+      bastionRaw = node.bastionSessionId;
+      bastionSource = { kind: 'folder', label: node.name };
+    }
+    if (accentRaw === null && node.accentColor) {
+      accentRaw = node.accentColor;
+      accentColorSource = { kind: 'folder', label: node.name };
+    }
+    if (colorScheme && autoTunnelRaw !== null && bastionRaw !== null && accentRaw !== null) break;
     cur = node.parentId;
   }
 
@@ -126,6 +149,10 @@ export function resolveInheritedFromFolder(
     colorSchemeSource,
     autoTunnelId: autoTunnelRaw && autoTunnelRaw !== 'none' ? autoTunnelRaw : null,
     autoTunnelSource,
+    bastionSessionId: bastionRaw && bastionRaw !== 'none' ? bastionRaw : null,
+    bastionSource,
+    accentColor: accentRaw && accentRaw !== 'none' ? accentRaw : null,
+    accentColorSource,
   };
 }
 
@@ -147,11 +174,35 @@ export function resolveSessionSettings(
     autoTunnelSource = { kind: 'session', label: 'Sessione' };
   }
 
+  let bastionSessionId = inherited.bastionSessionId;
+  let bastionSource = inherited.bastionSource;
+  if (session.bastionSessionId) {
+    bastionSessionId =
+      session.bastionSessionId === 'none' ? null : session.bastionSessionId;
+    bastionSource = { kind: 'session', label: 'Sessione' };
+  }
+  // Evita auto-riferimento circolare se una sessione Bastion si trova nella stessa cartella
+  if (bastionSessionId === session.id) {
+    bastionSessionId = null;
+    bastionSource = { kind: 'default', label: 'Connessione diretta' };
+  }
+
+  let accentColor = inherited.accentColor;
+  let accentColorSource = inherited.accentColorSource;
+  if (session.accentColor) {
+    accentColor = session.accentColor === 'none' ? null : session.accentColor;
+    accentColorSource = { kind: 'session', label: 'Sessione' };
+  }
+
   return {
     colorScheme,
     colorSchemeSource,
     autoTunnelId,
     autoTunnelSource,
+    bastionSessionId,
+    bastionSource,
+    accentColor,
+    accentColorSource,
   };
 }
 

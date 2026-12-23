@@ -10,6 +10,14 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ProxyEnvConfig {
+    pub http_proxy: Option<String>,
+    pub https_proxy: Option<String>,
+    pub no_proxy: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct LocalPtyRequest {
     /// "powershell" | "wsl" | "cmd"
     pub shell: String,
@@ -18,6 +26,9 @@ pub struct LocalPtyRequest {
     pub rows: u16,
     /// Distribuzione WSL opzionale (es. "Ubuntu")
     pub wsl_distro: Option<String>,
+    /// Proxy opzionale (di sistema o manuale) da propagare a curl, npm, winget, ecc.
+    #[serde(default)]
+    pub proxy_env: Option<ProxyEnvConfig>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -73,6 +84,33 @@ impl PtyManager {
         }
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
+
+        if let Some(ref proxy) = req.proxy_env {
+            if let Some(ref hp) = proxy.http_proxy {
+                let v = hp.trim();
+                if !v.is_empty() {
+                    cmd.env("HTTP_PROXY", v);
+                    cmd.env("http_proxy", v);
+                    cmd.env("npm_config_proxy", v);
+                }
+            }
+            if let Some(ref hsp) = proxy.https_proxy {
+                let v = hsp.trim();
+                if !v.is_empty() {
+                    cmd.env("HTTPS_PROXY", v);
+                    cmd.env("https_proxy", v);
+                    cmd.env("ALL_PROXY", v);
+                    cmd.env("npm_config_https_proxy", v);
+                }
+            }
+            if let Some(ref np) = proxy.no_proxy {
+                let v = np.trim();
+                if !v.is_empty() {
+                    cmd.env("NO_PROXY", v);
+                    cmd.env("no_proxy", v);
+                }
+            }
+        }
 
         let child = pair
             .slave
