@@ -1,6 +1,6 @@
 [package]
 name = "connsole"
-version = "0.1.15"
+version = "0.2.0"
 description = "Connsole — Client terminale Windows 11 all-in-one (ConPTY, SSHv2, SFTP, Tunnel, Citrix RDSH)"
 authors = ["Connsole Team"]
 edition = "2021"

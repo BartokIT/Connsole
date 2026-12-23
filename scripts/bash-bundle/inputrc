@@ -1,0 +1,12 @@
+# Usato se l'utente non ha un proprio ~/.inputrc
+set completion-ignore-case on
+set colored-stats on
+set bell-style none
+
+# Frecce su/giù: cercano nella cronologia ciò che inizia con il testo già scritto
+"\e[A": history-search-backward
+"\e[B": history-search-forward
+"\eOA": history-search-backward
+"\eOB": history-search-forward
+"\e[1;5C": forward-word
+"\e[1;5D": backward-word

@@ -66,7 +66,26 @@ fn install_into(parent: &Path) -> Result<PathBuf> {
         .context("Estrazione della bash incorporata fallita")?;
     rename_with_retry(&staging, &root)
         .with_context(|| format!("Impossibile completare la preparazione in {}", root.display()))?;
+    remove_old_versions(parent, &root);
     Ok(root)
+}
+
+/// Elimina le versioni estratte da release precedenti. Windows rifiuta di rinominare una cartella
+/// con programmi in esecuzione: in quel caso la versione resta intatta fino al prossimo cambio.
+fn remove_old_versions(parent: &Path, current: &Path) {
+    let Ok(entries) = fs::read_dir(parent) else { return };
+    for path in entries.flatten().map(|entry| entry.path()) {
+        let is_version = path.file_name().and_then(|name| name.to_str()).is_some_and(|name| {
+            name.len() == 16 && name.bytes().all(|b| b.is_ascii_hexdigit())
+        });
+        if path == current || !is_version || !path.is_dir() {
+            continue;
+        }
+        let trash = parent.join("partial");
+        if fs::rename(&path, &trash).is_ok() {
+            let _ = fs::remove_dir_all(&trash);
+        }
+    }
 }
 
 /// Converte un percorso iniziale (Windows, `/c/...` o interno all'ambiente) in un percorso Windows.
@@ -99,7 +118,10 @@ mod tests {
     fn extracts_once_and_recovers_from_partial() {
         let parent = std::env::temp_dir().join(format!("connsole-bash-{}", std::process::id()));
         fs::create_dir_all(parent.join("partial").join("residuo")).unwrap();
+        fs::create_dir_all(parent.join("0123456789abcdef").join("usr")).unwrap();
+        fs::create_dir_all(parent.join("altro")).unwrap();
         let root = install_into(&parent).unwrap();
+        assert!(!parent.join("0123456789abcdef").exists() && parent.join("altro").exists());
         assert!(bash_path(&root).is_file());
         assert!(root.join("etc").join("profile").is_file());
         assert!(!root.join("residuo").exists() && !parent.join("partial").exists());

@@ -2,13 +2,14 @@
 export PATH="/usr/bin:$PATH"
 export LANG="${LANG:-C.UTF-8}"
 export TMP=/tmp TEMP=/tmp
+export EDITOR="${EDITOR:-nano}" LESS="${LESS:--R}"
 
 if [[ $- == *i* ]]; then
   PS1='\[\e[32m\]\u@\h \[\e[33m\]\w\[\e[0m\]\n\$ '
   alias ls='ls --color=auto'
   alias grep='grep --color=auto'
-  # `clear` non fa parte dei comandi inclusi
-  clear() { printf '\e[H\e[2J\e[3J'; }
+  alias ll='ls -lh' la='ls -lAh'
+  alias diff='diff --color=auto'
 
   # Senza un profilo utente bash non leggerebbe ~/.bashrc in una shell di login
   if [[ ! -f ~/.bash_profile && ! -f ~/.bash_login && ! -f ~/.profile && -f ~/.bashrc ]]; then

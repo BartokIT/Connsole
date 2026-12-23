@@ -90,7 +90,7 @@ Tutte le scorciatoie applicative sono confinate su `Ctrl+Shift+*` per lasciare l
 
 ## Installazione rapida (Windows 11 x64)
 
-1. Scarica `Connsole-v0.1.15-windows-x64.zip` dalla pagina [Releases](https://github.com/BartokIT/Connsole/releases/latest).
+1. Scarica `Connsole-v0.2.0-windows-x64.zip` dalla pagina [Releases](https://github.com/BartokIT/Connsole/releases/latest).
 2. Estrai l'archivio in una cartella a piacere (mantieni `Connsole.exe` e `WebView2Loader.dll` insieme).
 3. Avvia **`Connsole.exe`** (WebView2 è già preinstallato su Windows 11).
 
@@ -98,7 +98,7 @@ Tutte le scorciatoie applicative sono confinate su `Ctrl+Shift+*` per lasciare l
 
 ### Bash incorporata
 
-Crea una sessione con protocollo **Bash (incorporata)**: non serve installare nulla. Include `bash`, i comandi di base (`ls`, `cat`, `cp`, `sort`...), `grep` e `sed`; la home è la cartella utente di Windows e restano disponibili i programmi del `PATH` di Windows. Al primo avvio viene estratta in `%LOCALAPPDATA%\Connsole\bash` (circa 17 MB).
+Crea una sessione con protocollo **Bash (incorporata)**: non serve installare nulla. Include `bash`, i comandi di base (`ls`, `cat`, `cp`, `sort`...), `grep`, `sed`, `awk`, `find`, `less`, `tar`, `diff`, `tree`, `file` e gli editor `nano` e `vim` (in versione ridotta, senza manuale in linea); la home è la cartella utente di Windows e restano disponibili i programmi del `PATH` di Windows. Al primo avvio viene estratta in `%LOCALAPPDATA%\Connsole\bash` (circa 40 MB).
 
 I componenti provengono senza modifiche da [MSYS2](https://www.msys2.org); licenze e versioni sono in `usr\share\licenses` dentro quella cartella, i sorgenti su [repo.msys2.org](https://repo.msys2.org/msys/sources/).
 
