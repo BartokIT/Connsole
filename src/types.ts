@@ -1,4 +1,4 @@
-export type ProtocolType = 'ssh' | 'powershell' | 'wsl' | 'msys2' | 'cmd';
+export type ProtocolType = 'ssh' | 'powershell' | 'wsl' | 'bash' | 'cmd';
 
 export type AuthMethod =
   | 'ssh-key'

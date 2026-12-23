@@ -243,8 +243,8 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
         ? sess.host
         : sess.protocol === 'wsl'
           ? 'WSL2'
-          : sess.protocol === 'msys2'
-            ? 'MSYS2'
+          : sess.protocol === 'bash'
+            ? 'Bash'
             : sess.protocol === 'cmd'
               ? 'CMD'
               : 'ConPTY';

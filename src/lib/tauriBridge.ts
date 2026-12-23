@@ -61,7 +61,7 @@ export interface ProxyEnvConfig {
 }
 
 export interface LocalPtyRequest {
-  shell: 'powershell' | 'wsl' | 'msys2' | 'cmd';
+  shell: 'powershell' | 'wsl' | 'bash' | 'cmd';
   cwd?: string;
   cols: number;
   rows: number;

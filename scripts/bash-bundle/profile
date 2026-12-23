@@ -1,0 +1,17 @@
+# Profilo della bash incorporata in Connsole (letto all'avvio, prima di ~/.bash_profile)
+export PATH="/usr/bin:$PATH"
+export LANG="${LANG:-C.UTF-8}"
+export TMP=/tmp TEMP=/tmp
+
+if [[ $- == *i* ]]; then
+  PS1='\[\e[32m\]\u@\h \[\e[33m\]\w\[\e[0m\]\n\$ '
+  alias ls='ls --color=auto'
+  alias grep='grep --color=auto'
+  # `clear` non fa parte dei comandi inclusi
+  clear() { printf '\e[H\e[2J\e[3J'; }
+
+  # Senza un profilo utente bash non leggerebbe ~/.bashrc in una shell di login
+  if [[ ! -f ~/.bash_profile && ! -f ~/.bash_login && ! -f ~/.profile && -f ~/.bashrc ]]; then
+    . ~/.bashrc
+  fi
+fi

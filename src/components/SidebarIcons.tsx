@@ -88,7 +88,7 @@ export const ProtocolHostGlyph: React.FC<{ protocol: ProtocolType; className?: s
     );
   }
 
-  if (protocol === 'msys2') {
+  if (protocol === 'bash') {
     return (
       <svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
         <rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.8" fill="#A855F7" fillOpacity="0.2" stroke="#C084FC" strokeWidth="1.1" />

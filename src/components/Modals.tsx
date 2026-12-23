@@ -225,7 +225,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                 <option value="powershell">PowerShell (ConPTY)</option>
                 <option value="cmd">Prompt dei comandi (CMD)</option>
                 <option value="wsl">WSL2 Linux (ConPTY)</option>
-                <option value="msys2">MSYS2 bash (incorporato)</option>
+                <option value="bash">Bash (incorporata)</option>
               </select>
             </label>
 

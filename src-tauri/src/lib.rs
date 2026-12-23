@@ -164,7 +164,7 @@ async fn open_local_pty(
     request: LocalPtyRequest,
     on_data: Channel<Vec<u8>>,
 ) -> Result<PtyOpenResponse, String> {
-    // Fuori dal thread UI: il primo avvio di MSYS2 estrae l'ambiente su disco
+    // Fuori dal thread UI: il primo avvio della bash incorporata la estrae su disco
     let pty = state.pty.clone();
     tauri::async_runtime::spawn_blocking(move || pty.open_local(request, on_data))
         .await

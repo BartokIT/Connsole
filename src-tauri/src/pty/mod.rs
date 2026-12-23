@@ -1,4 +1,4 @@
-mod msys2;
+mod bash;
 
 use crate::mcp::TerminalBufferRegistry;
 use anyhow::{anyhow, Context, Result};
@@ -21,7 +21,7 @@ pub struct ProxyEnvConfig {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalPtyRequest {
-    /// "powershell" | "wsl" | "msys2" | "cmd"
+    /// "powershell" | "wsl" | "bash" | "cmd"
     pub shell: String,
     pub cwd: Option<String>,
     pub cols: u16,
@@ -46,7 +46,7 @@ struct ManagedPty {
     child: Box<dyn Child + Send + Sync>,
 }
 
-/// Gestore thread-safe delle sessioni ConPTY locali (PowerShell 7, WSL2, MSYS2, CMD).
+/// Gestore thread-safe delle sessioni ConPTY locali (PowerShell 7, WSL2, bash incorporata, CMD).
 #[derive(Default, Clone)]
 pub struct PtyManager {
     sessions: Arc<Mutex<HashMap<String, Arc<Mutex<ManagedPty>>>>>,
@@ -66,8 +66,8 @@ impl PtyManager {
         req: LocalPtyRequest,
         on_data: Channel<Vec<u8>>,
     ) -> Result<PtyOpenResponse> {
-        // Prepara la shell prima del ConPTY: il primo avvio di MSYS2 può richiedere l'estrazione
-        let mut cmd = build_shell_command(&req, &on_data)?;
+        // Prepara la shell prima del ConPTY: il primo avvio della bash incorporata la estrae su disco
+        let mut cmd = build_shell_command(&req)?;
 
         let pty_system = native_pty_system();
         let size = PtySize {
@@ -81,8 +81,8 @@ impl PtyManager {
             .openpty(size)
             .context("Impossibile aprire un'istanza ConPTY locale")?;
 
-        // MSYS2 risolve da sé il percorso iniziale (accetta anche /c/... e /home/...)
-        if let Some(ref cwd) = req.cwd.as_ref().filter(|_| req.shell != "msys2") {
+        // La bash incorporata risolve da sé il percorso iniziale (accetta anche /c/...)
+        if let Some(ref cwd) = req.cwd.as_ref().filter(|_| req.shell != "bash") {
             if !cwd.trim().is_empty() && !cwd.starts_with('/') {
                 cmd.cwd(cwd);
             }
@@ -244,10 +244,7 @@ impl PtyManager {
     }
 }
 
-fn build_shell_command(
-    req: &LocalPtyRequest,
-    on_data: &Channel<Vec<u8>>,
-) -> Result<CommandBuilder> {
+fn build_shell_command(req: &LocalPtyRequest) -> Result<CommandBuilder> {
     let cmd = match req.shell.to_lowercase().as_str() {
         "wsl" => {
             let mut cmd = CommandBuilder::new("wsl.exe");
@@ -265,25 +262,24 @@ fn build_shell_command(
             }
             cmd
         }
-        "msys2" => {
-            let root = msys2::ensure_installed(&|message| {
-                let _ = on_data.send(message.as_bytes().to_vec());
-            })?;
-            let mut cmd = CommandBuilder::new(msys2::bash_path(&root));
+        "bash" => {
+            let root = bash::ensure_installed()?;
+            let mut cmd = CommandBuilder::new(bash::bash_path(&root));
             cmd.arg("--login");
             cmd.arg("-i");
-            cmd.env("MSYSTEM", "UCRT64");
-            // Un eventuale HOME di Windows (es. impostato per Git) non deve sostituire /home/<utente>
-            cmd.env_remove("HOME");
+            // La home è quella di Windows, salvo un HOME già impostato dall'utente
+            let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
+            if let Some(ref home) = home {
+                cmd.env("HOME", home);
+            }
             let start_dir = req
                 .cwd
                 .as_deref()
                 .filter(|cwd| !cwd.trim().is_empty())
-                .map(|cwd| msys2::resolve_cwd(&root, cwd))
-                .filter(|dir| dir.is_dir());
+                .map(|cwd| bash::resolve_cwd(&root, cwd))
+                .filter(|dir| dir.is_dir())
+                .or_else(|| std::env::var_os("USERPROFILE").map(Into::into));
             if let Some(dir) = start_dir {
-                // Senza CHERE_INVOKING il profilo di login torna sempre nella home
-                cmd.env("CHERE_INVOKING", "1");
                 cmd.cwd(dir);
             }
             cmd
