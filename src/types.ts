@@ -34,12 +34,17 @@ export interface CustomTerminalTheme {
 }
 
 export type ProxyMode = 'system' | 'manual' | 'none';
+/** 'windows' = accesso dell'utente corrente (Negotiate/NTLM) */
+export type ProxyAuthMode = 'windows' | 'credentials' | 'none';
 
 export interface AppSettings {
   proxyMode: ProxyMode;
   manualHttpProxy: string;
   manualHttpsProxy: string;
   manualNoProxy: string;
+  proxyAuth: ProxyAuthMode;
+  /** La password è in Gestione credenziali di Windows */
+  proxyUsername: string;
   terminalFontFamily: string;
   terminalFontSize: number;
   terminalLineHeight: number;

@@ -2,6 +2,7 @@ pub mod agents;
 pub mod citrix_ica;
 pub mod mcp;
 pub mod platform;
+pub mod proxy;
 pub mod pty;
 pub mod ssh;
 pub mod storage;
@@ -12,9 +13,10 @@ use citrix_ica::{
 };
 use mcp::{LocalMcpManager, McpPermissions, McpServerStatus, TerminalBufferRegistry};
 use platform::citrix::{
-    acquire_per_session_mutex, detect_runtime_profile, detect_system_proxy, load_enterprise_policy,
-    EnterprisePolicy, RuntimeProfile, SessionMutexGuard, SystemProxyInfo,
+    acquire_per_session_mutex, detect_runtime_profile, load_enterprise_policy, EnterprisePolicy,
+    RuntimeProfile, SessionMutexGuard,
 };
+use proxy::{ProxyManager, ProxySettings, ProxyStatus, ProxyTestResult};
 use pty::{LocalPtyRequest, PtyManager, PtyOpenResponse};
 use serde_json::Value;
 use ssh::{
@@ -31,6 +33,7 @@ use tauri::{Manager, State};
 pub struct AppState {
     pub runtime_profile: RuntimeProfile,
     pub enterprise_policy: EnterprisePolicy,
+    pub proxy: ProxyManager,
     pub pty: PtyManager,
     pub ssh: SshManager,
     pub storage: Option<StorageManager>,
@@ -52,8 +55,35 @@ fn get_enterprise_policy(state: State<'_, AppState>) -> EnterprisePolicy {
 }
 
 #[tauri::command]
-fn get_system_proxy() -> SystemProxyInfo {
-    detect_system_proxy()
+async fn proxy_configure(
+    state: State<'_, AppState>,
+    settings: ProxySettings,
+) -> Result<ProxyStatus, String> {
+    state.proxy.configure(settings).await;
+    // Avvia già ora il proxy locale, se serve, così lo stato ne mostra l'indirizzo
+    state.proxy.env().await.map_err(|e| format!("{e:#}"))?;
+    Ok(state.proxy.status())
+}
+
+/// Salva la password del proxy in Gestione credenziali, o la elimina se assente.
+#[tauri::command]
+async fn proxy_set_password(
+    state: State<'_, AppState>,
+    password: Option<String>,
+) -> Result<ProxyStatus, String> {
+    let vault = WindowsCredentialManager::default();
+    match password {
+        Some(password) => vault.store_secret(proxy::PASSWORD_KEY, &password),
+        None => vault.delete_secret(proxy::PASSWORD_KEY),
+    }
+    .map_err(|e| e.to_string())?;
+    state.proxy.reset().await;
+    Ok(state.proxy.status())
+}
+
+#[tauri::command]
+async fn proxy_test(state: State<'_, AppState>, url: String) -> Result<ProxyTestResult, String> {
+    Ok(state.proxy.test(&url).await)
 }
 
 #[tauri::command]
@@ -164,9 +194,16 @@ async fn open_local_pty(
     request: LocalPtyRequest,
     on_data: Channel<Vec<u8>>,
 ) -> Result<PtyOpenResponse, String> {
+    let proxy_env = match request.proxy.clone() {
+        Some(settings) => {
+            state.proxy.configure(settings).await;
+            state.proxy.env().await.map_err(|e| format!("{e:#}"))?
+        }
+        None => None,
+    };
     // Fuori dal thread UI: il primo avvio della bash incorporata la estrae su disco
     let pty = state.pty.clone();
-    tauri::async_runtime::spawn_blocking(move || pty.open_local(request, on_data))
+    tauri::async_runtime::spawn_blocking(move || pty.open_local(request, proxy_env, on_data))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| format!("{e:#}"))
@@ -462,9 +499,10 @@ async fn acp_start_session(
         }
     }
 
+    let proxy_env = state.proxy.env().await.map_err(|e| format!("{e:#}"))?;
     state
         .acp
-        .start_session(request, on_event)
+        .start_session(request, proxy_env, on_event)
         .await
         .map_err(|e| e.to_string())
 }
@@ -633,9 +671,14 @@ pub fn run() {
     );
     let mcp_for_setup = mcp.clone();
 
+    let proxy = ProxyManager::new(std::sync::Arc::new(|| {
+        WindowsCredentialManager::default().load_secret(proxy::PASSWORD_KEY).ok().flatten()
+    }));
+
     let app_state = AppState {
         runtime_profile,
         enterprise_policy,
+        proxy,
         pty,
         ssh,
         storage,
@@ -660,7 +703,9 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_runtime_profile,
             get_enterprise_policy,
-            get_system_proxy,
+            proxy_configure,
+            proxy_set_password,
+            proxy_test,
             get_storage_path,
             storage_load_workspace,
             storage_save_workspace,

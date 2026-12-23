@@ -15,16 +15,18 @@ import {
   TERMINAL_FONT_PRESETS,
   TERMINAL_THEME_LIST,
 } from '../data/terminalThemes';
-import { SystemProxyInfo } from '../lib/tauriBridge';
+import { ProxyStatus } from '../lib/tauriBridge';
+import { ProxyAccessPanel } from './ProxyAccessPanel';
 
 interface SettingsModalProps {
   open: boolean;
   settings: AppSettings;
-  systemProxy: SystemProxyInfo | null;
+  proxyStatus: ProxyStatus | null;
   customThemes: CustomTerminalTheme[];
   onClose: () => void;
   onChangeSettings: (patch: Partial<AppSettings>) => void;
-  onRefreshSystemProxy: () => void;
+  onRefreshProxyStatus: () => void;
+  onProxyStatus: (status: ProxyStatus) => void;
   onSaveCustomTheme: (theme: CustomTerminalTheme) => void;
   onDeleteCustomTheme: (id: string) => void;
 }
@@ -49,11 +51,12 @@ const EMPTY_CUSTOM_THEME: Omit<CustomTerminalTheme, 'id'> = {
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   settings,
-  systemProxy,
+  proxyStatus,
   customThemes,
   onClose,
   onChangeSettings,
-  onRefreshSystemProxy,
+  onRefreshProxyStatus,
+  onProxyStatus,
   onSaveCustomTheme,
   onDeleteCustomTheme,
 }) => {
@@ -187,7 +190,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="grid grid-cols-3 gap-2 pt-1">
                   {(
                     [
-                      ['system', 'Proxy di sistema Windows', 'Rileva da Internet Settings'],
+                      ['system', 'Proxy di sistema Windows', 'Indirizzo o script (PAC) di Windows'],
                       ['manual', 'Proxy manuale', 'Specifica URL personalizzato'],
                       ['none', 'Nessun proxy', 'Connessione diretta'],
                     ] as [ProxyMode, string, string][]
@@ -217,25 +220,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </span>
                     <button
                       type="button"
-                      onClick={onRefreshSystemProxy}
+                      onClick={onRefreshProxyStatus}
                       className="inline-flex items-center gap-1 px-2 py-1 bg-[#1C222E] hover:bg-[#252E40] border border-[#2D374B] rounded text-[11px] text-[#C9D4E3] cursor-pointer"
                     >
                       <RefreshCw className="w-3 h-3" />
                       <span>Ricontrolla</span>
                     </button>
                   </div>
-                  {systemProxy?.enabled ? (
-                    <div className="p-2.5 bg-[#0A0D12] border border-[#22C55E]/35 rounded font-mono text-[11px] space-y-1">
-                      <div className="text-[#4ADE80]">Attivo ({systemProxy.source})</div>
-                      <div>HTTP_PROXY  = {systemProxy.httpProxy || '-'}</div>
-                      <div>HTTPS_PROXY = {systemProxy.httpsProxy || '-'}</div>
-                      {systemProxy.noProxy && (
-                        <div>NO_PROXY    = {systemProxy.noProxy}</div>
-                      )}
+                  {proxyStatus?.active ? (
+                    <div className="p-2.5 bg-[#0A0D12] border border-[#22C55E]/35 rounded font-mono text-[11px] space-y-1 break-all">
+                      <div className="text-[#4ADE80]">Attivo ({proxyStatus.source})</div>
+                      {proxyStatus.pacUrl && <div>Script = {proxyStatus.pacUrl}</div>}
+                      {proxyStatus.httpProxy && <div>HTTP   = {proxyStatus.httpProxy}</div>}
+                      {proxyStatus.httpsProxy && <div>HTTPS  = {proxyStatus.httpsProxy}</div>}
+                      {proxyStatus.bypass && <div>Eccezioni = {proxyStatus.bypass}</div>}
                     </div>
                   ) : (
                     <div className="p-2.5 bg-[#0A0D12] border border-[#262E3D] rounded text-[11px] text-[#8B98AD]">
-                      Nessun proxy di sistema attivo rilevato ({systemProxy?.source || 'Windows'}).
+                      Nessun proxy di sistema attivo rilevato.
                     </div>
                   )}
                 </div>
@@ -284,6 +286,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     />
                   </label>
                 </div>
+              )}
+
+              {settings.proxyMode !== 'none' && (
+                <ProxyAccessPanel
+                  settings={settings}
+                  status={proxyStatus}
+                  onChangeSettings={onChangeSettings}
+                  onStatus={onProxyStatus}
+                />
               )}
             </div>
           )}

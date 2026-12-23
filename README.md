@@ -90,11 +90,20 @@ Tutte le scorciatoie applicative sono confinate su `Ctrl+Shift+*` per lasciare l
 
 ## Installazione rapida (Windows 11 x64)
 
-1. Scarica `Connsole-v0.2.0-windows-x64.zip` dalla pagina [Releases](https://github.com/BartokIT/Connsole/releases/latest).
+1. Scarica `Connsole-v0.3.0-windows-x64.zip` dalla pagina [Releases](https://github.com/BartokIT/Connsole/releases/latest).
 2. Estrai l'archivio in una cartella a piacere (mantieni `Connsole.exe` e `WebView2Loader.dll` insieme).
 3. Avvia **`Connsole.exe`** (WebView2 è già preinstallato su Windows 11).
 
 ---
+
+### Proxy aziendale
+
+In **Impostazioni → Proxy & Rete** Connsole usa il proxy di Windows, compreso lo **script di configurazione (PAC)**, oppure un indirizzo manuale. Se il proxy richiede l'accesso, un piccolo proxy locale su `127.0.0.1` si autentica al posto di `curl`, `npm`, `git` e degli altri programmi nei terminali locali:
+
+- **Accesso Windows**: Negotiate (Kerberos o NTLM) e NTLM, senza scrivere la password.
+- **Utente e password**: Negotiate, NTLM o Basic; la password è in Gestione credenziali di Windows. Dopo un rifiuto Connsole non riprova, per non bloccare l'account.
+
+Il pulsante **Prova** mostra quale proxy e quale autenticazione vengono usati per un sito. Limiti: il rilevamento automatico (WPAD) non è supportato, i terminali WSL2 e le connessioni SSH non usano il proxy, e i proxy `https://` o `socks://` vengono passati ai programmi senza autenticazione.
 
 ### Bash incorporata
 

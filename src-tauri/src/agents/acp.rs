@@ -1,3 +1,4 @@
+use crate::proxy::ProxyEnv;
 use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -103,6 +104,7 @@ impl AcpManager {
     pub async fn start_session(
         &self,
         req: AcpStartRequest,
+        proxy_env: Option<ProxyEnv>,
         on_event: Channel<AcpStreamEvent>,
     ) -> Result<AcpStartResponse> {
         let agent = self
@@ -120,6 +122,10 @@ impl AcpManager {
 
         if !req.host_cwd.trim().is_empty() {
             cmd.current_dir(&req.host_cwd);
+        }
+
+        if let Some(ref proxy) = proxy_env {
+            cmd.envs(proxy.vars());
         }
 
         // Espone il server MCP locale di Connsole al processo figlio se abilitato dall'utente

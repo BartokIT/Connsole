@@ -11,7 +11,7 @@ import { TerminalThemeSpec } from '../data/terminalThemes';
 import {
   BastionHopPayload,
   LocalPtyRequest,
-  ProxyEnvConfig,
+  ProxySettings,
   tauriBridge,
 } from '../lib/tauriBridge';
 
@@ -31,7 +31,7 @@ interface XtermCanvasProps {
   fontFamily?: string;
   fontSize?: number;
   lineHeight?: number;
-  proxyEnv?: ProxyEnvConfig | null;
+  proxySettings?: ProxySettings | null;
   reconnectSeq?: number;
   citrixRdshMode: boolean;
   allowOsc52Clipboard?: boolean;
@@ -138,7 +138,7 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
       fontFamily = '"JetBrains Mono", Consolas, "Cascadia Mono", monospace',
       fontSize = 13,
       lineHeight = 1.35,
-      proxyEnv = null,
+      proxySettings = null,
       reconnectSeq = 0,
       citrixRdshMode,
       allowOsc52Clipboard = true,
@@ -674,7 +674,7 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
               cwd: session.defaultPath || undefined,
               cols: Math.max(20, term.cols),
               rows: Math.max(4, term.rows),
-              proxyEnv,
+              proxy: proxySettings,
             },
             handleIncomingBytes,
           )

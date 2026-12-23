@@ -1,4 +1,5 @@
 import { Channel, invoke, isTauri } from '@tauri-apps/api/core';
+import { ProxyAuthMode, ProxyMode } from '../types';
 
 /**
  * Connsole — Bridge IPC tipizzato verso il backend Rust/Tauri v2 (`src-tauri/src/lib.rs`).
@@ -45,19 +46,29 @@ export interface EnterprisePolicy {
   policySource: string;
 }
 
-export interface SystemProxyInfo {
-  enabled: boolean;
-  httpProxy: string | null;
-  httpsProxy: string | null;
-  noProxy: string | null;
-  rawServer: string | null;
-  source: string;
+export interface ProxySettings {
+  mode: ProxyMode;
+  httpProxy: string;
+  httpsProxy: string;
+  noProxy: string;
+  auth: ProxyAuthMode;
+  username: string;
 }
 
-export interface ProxyEnvConfig {
-  httpProxy?: string | null;
-  httpsProxy?: string | null;
-  noProxy?: string | null;
+export interface ProxyStatus {
+  active: boolean;
+  source: string;
+  pacUrl: string | null;
+  httpProxy: string | null;
+  httpsProxy: string | null;
+  bypass: string | null;
+  relay: string | null;
+  hasPassword: boolean;
+}
+
+export interface ProxyTestResult {
+  ok: boolean;
+  message: string;
 }
 
 export interface LocalPtyRequest {
@@ -66,7 +77,7 @@ export interface LocalPtyRequest {
   cols: number;
   rows: number;
   wslDistro?: string;
-  proxyEnv?: ProxyEnvConfig | null;
+  proxy?: ProxySettings | null;
 }
 
 export interface PtyOpenResponse {
@@ -294,8 +305,16 @@ export const tauriBridge = {
     return invokeTauri<EnterprisePolicy>('get_enterprise_policy');
   },
 
-  getSystemProxy(): Promise<SystemProxyInfo> {
-    return invokeTauri<SystemProxyInfo>('get_system_proxy');
+  proxyConfigure(settings: ProxySettings): Promise<ProxyStatus> {
+    return invokeTauri<ProxyStatus>('proxy_configure', { settings });
+  },
+
+  proxySetPassword(password: string | null): Promise<ProxyStatus> {
+    return invokeTauri<ProxyStatus>('proxy_set_password', { password });
+  },
+
+  proxyTest(url: string): Promise<ProxyTestResult> {
+    return invokeTauri<ProxyTestResult>('proxy_test', { url });
   },
 
   getStoragePath(): Promise<string | null> {

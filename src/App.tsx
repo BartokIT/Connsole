@@ -93,8 +93,8 @@ import { mergeImportedData } from './utils/sessionYaml';
 import {
   AcpStreamEvent,
   isTauriRuntime,
-  ProxyEnvConfig,
-  SystemProxyInfo,
+  ProxySettings,
+  ProxyStatus,
   tauriBridge,
 } from './lib/tauriBridge';
 
@@ -337,7 +337,7 @@ export default function App() {
   const [customThemes, setCustomThemes] = useState<CustomTerminalTheme[]>(() =>
     loadStored<CustomTerminalTheme[]>(STORAGE_KEYS.customThemes, [])
   );
-  const [systemProxy, setSystemProxy] = useState<SystemProxyInfo | null>(null);
+  const [proxyStatus, setProxyStatus] = useState<ProxyStatus | null>(null);
   const [tunnelPasswordPrompt, setTunnelPasswordPrompt] = useState<{
     tunnel: SshTunnel;
     sourceNote?: string;
@@ -559,40 +559,39 @@ export default function App() {
     }
   }, [customThemes]);
 
-  const refreshSystemProxy = useCallback(() => {
+  const {
+    proxyMode,
+    manualHttpProxy,
+    manualHttpsProxy,
+    manualNoProxy,
+    proxyAuth,
+    proxyUsername,
+  } = appSettings;
+  const proxySettings = useMemo<ProxySettings>(
+    () => ({
+      mode: proxyMode,
+      httpProxy: manualHttpProxy,
+      httpsProxy: manualHttpsProxy,
+      noProxy: manualNoProxy,
+      auth: proxyAuth,
+      username: proxyUsername,
+    }),
+    [proxyMode, manualHttpProxy, manualHttpsProxy, manualNoProxy, proxyAuth, proxyUsername]
+  );
+
+  const refreshProxyStatus = useCallback(() => {
     if (!isTauriRuntime()) return;
     tauriBridge
-      .getSystemProxy()
-      .then((info) => setSystemProxy(info))
+      .proxyConfigure(proxySettings)
+      .then(setProxyStatus)
       .catch(() => {});
-  }, []);
+  }, [proxySettings]);
 
+  // Attende la fine della digitazione prima di applicare le modifiche ai terminali aperti
   useEffect(() => {
-    refreshSystemProxy();
-  }, [refreshSystemProxy]);
-
-  const effectiveProxyEnv = useMemo<ProxyEnvConfig | null>(() => {
-    if (appSettings.proxyMode === 'none') return null;
-    if (appSettings.proxyMode === 'manual') {
-      const hp = appSettings.manualHttpProxy.trim();
-      const hsp = appSettings.manualHttpsProxy.trim() || hp;
-      const np = appSettings.manualNoProxy.trim();
-      if (!hp && !hsp) return null;
-      return {
-        httpProxy: hp || hsp,
-        httpsProxy: hsp || hp,
-        noProxy: np || undefined,
-      };
-    }
-    if (systemProxy?.enabled) {
-      return {
-        httpProxy: systemProxy.httpProxy,
-        httpsProxy: systemProxy.httpsProxy,
-        noProxy: systemProxy.noProxy,
-      };
-    }
-    return null;
-  }, [appSettings, systemProxy]);
+    const timer = window.setTimeout(refreshProxyStatus, 400);
+    return () => window.clearTimeout(timer);
+  }, [refreshProxyStatus]);
 
   const handleReconnectPane = (tabId: string, paneId: string) => {
     setTabs((prev) =>
@@ -3455,7 +3454,7 @@ export default function App() {
                                   fontFamily={appSettings.terminalFontFamily}
                                   fontSize={appSettings.terminalFontSize}
                                   lineHeight={appSettings.terminalLineHeight}
-                                  proxyEnv={effectiveProxyEnv}
+                                  proxySettings={proxySettings}
                                   autoTunnel={autoTunnel}
                                   autoTunnelSourceLabel={
                                     autoTunnel
@@ -3618,13 +3617,14 @@ export default function App() {
       <SettingsModal
         open={settingsModalOpen}
         settings={appSettings}
-        systemProxy={systemProxy}
+        proxyStatus={proxyStatus}
         customThemes={customThemes}
         onClose={() => setSettingsModalOpen(false)}
         onChangeSettings={(patch) =>
           setAppSettings((prev) => ({ ...prev, ...patch }))
         }
-        onRefreshSystemProxy={refreshSystemProxy}
+        onRefreshProxyStatus={refreshProxyStatus}
+        onProxyStatus={setProxyStatus}
         onSaveCustomTheme={(theme) => {
           setCustomThemes((prev) => {
             const exists = prev.some((t) => t.id === theme.id);

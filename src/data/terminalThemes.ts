@@ -74,6 +74,8 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   manualHttpProxy: '',
   manualHttpsProxy: '',
   manualNoProxy: 'localhost,127.0.0.1',
+  proxyAuth: 'windows',
+  proxyUsername: '',
   terminalFontFamily: TERMINAL_FONT_PRESETS[0].cssFamily,
   terminalFontSize: 13,
   terminalLineHeight: 1.35,

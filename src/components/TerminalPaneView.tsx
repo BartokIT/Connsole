@@ -15,7 +15,7 @@ import {
   TERMINAL_THEMES,
   TerminalThemeSpec,
 } from '../data/terminalThemes';
-import { isTauriRuntime, ProxyEnvConfig } from '../lib/tauriBridge';
+import { isTauriRuntime, ProxySettings } from '../lib/tauriBridge';
 import { findNodeByPath } from '../utils/shellEngine';
 import { XtermCanvas, XtermCanvasHandle } from './XtermCanvas';
 
@@ -33,7 +33,7 @@ interface TerminalPaneViewProps {
   fontFamily?: string;
   fontSize?: number;
   lineHeight?: number;
-  proxyEnv?: ProxyEnvConfig | null;
+  proxySettings?: ProxySettings | null;
   autoTunnel?: SshTunnel | null;
   autoTunnelSourceLabel?: string;
   hostFs?: VirtualFileNode;
@@ -453,7 +453,7 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
   fontFamily,
   fontSize,
   lineHeight,
-  proxyEnv,
+  proxySettings,
   autoTunnel,
   autoTunnelSourceLabel,
   hostFs,
@@ -775,7 +775,7 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
             fontFamily={fontFamily}
             fontSize={fontSize}
             lineHeight={lineHeight}
-            proxyEnv={proxyEnv}
+            proxySettings={proxySettings}
             reconnectSeq={pane.reconnectSeq}
             citrixRdshMode={citrixRdshMode}
             allowOsc52Clipboard={allowOsc52Clipboard}

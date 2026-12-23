@@ -1,6 +1,6 @@
 [package]
 name = "connsole"
-version = "0.2.0"
+version = "0.3.0"
 description = "Connsole — Client terminale Windows 11 all-in-one (ConPTY, SSHv2, SFTP, Tunnel, Citrix RDSH)"
 authors = ["Connsole Team"]
 edition = "2021"
@@ -48,13 +48,20 @@ argon2 = "0.5"
 aes-gcm = "0.10"
 zeroize = { version = "1", features = ["derive"] }
 
+# Proxy locale: intestazioni di autenticazione
+base64 = "0.23"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
+  "Win32_Networking_WinHttp",
   "Win32_Security",
+  "Win32_Security_Authentication_Identity",
+  "Win32_Security_Credentials",
   "Win32_System_LibraryLoader",
   "Win32_System_Registry",
   "Win32_System_RemoteDesktop",
+  "Win32_System_Rpc",
   "Win32_System_Threading",
   "Win32_UI_WindowsAndMessaging",
 ] }

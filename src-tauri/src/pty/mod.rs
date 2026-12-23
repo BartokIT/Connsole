@@ -1,6 +1,7 @@
 mod bash;
 
 use crate::mcp::TerminalBufferRegistry;
+use crate::proxy::{ProxyEnv, ProxySettings};
 use anyhow::{anyhow, Context, Result};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
@@ -12,14 +13,6 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ProxyEnvConfig {
-    pub http_proxy: Option<String>,
-    pub https_proxy: Option<String>,
-    pub no_proxy: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct LocalPtyRequest {
     /// "powershell" | "wsl" | "bash" | "cmd"
     pub shell: String,
@@ -28,9 +21,9 @@ pub struct LocalPtyRequest {
     pub rows: u16,
     /// Distribuzione WSL opzionale (es. "Ubuntu")
     pub wsl_distro: Option<String>,
-    /// Proxy opzionale (di sistema o manuale) da propagare a curl, npm, winget, ecc.
+    /// Impostazioni proxy da applicare e propagare a curl, npm, git, ecc.
     #[serde(default)]
-    pub proxy_env: Option<ProxyEnvConfig>,
+    pub proxy: Option<ProxySettings>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -64,6 +57,7 @@ impl PtyManager {
     pub fn open_local(
         &self,
         req: LocalPtyRequest,
+        proxy_env: Option<ProxyEnv>,
         on_data: Channel<Vec<u8>>,
     ) -> Result<PtyOpenResponse> {
         // Prepara la shell prima del ConPTY: il primo avvio della bash incorporata la estrae su disco
@@ -90,30 +84,9 @@ impl PtyManager {
         cmd.env("TERM", "xterm-256color");
         cmd.env("COLORTERM", "truecolor");
 
-        if let Some(ref proxy) = req.proxy_env {
-            if let Some(ref hp) = proxy.http_proxy {
-                let v = hp.trim();
-                if !v.is_empty() {
-                    cmd.env("HTTP_PROXY", v);
-                    cmd.env("http_proxy", v);
-                    cmd.env("npm_config_proxy", v);
-                }
-            }
-            if let Some(ref hsp) = proxy.https_proxy {
-                let v = hsp.trim();
-                if !v.is_empty() {
-                    cmd.env("HTTPS_PROXY", v);
-                    cmd.env("https_proxy", v);
-                    cmd.env("ALL_PROXY", v);
-                    cmd.env("npm_config_https_proxy", v);
-                }
-            }
-            if let Some(ref np) = proxy.no_proxy {
-                let v = np.trim();
-                if !v.is_empty() {
-                    cmd.env("NO_PROXY", v);
-                    cmd.env("no_proxy", v);
-                }
+        if let Some(ref proxy) = proxy_env {
+            for (name, value) in proxy.vars() {
+                cmd.env(name, value);
             }
         }
 
