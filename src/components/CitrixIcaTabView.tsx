@@ -83,7 +83,7 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
   // Sincronizza bounds e visibilità dell'HWND Citrix embedded (nasconde se tab inattivo o modale aperta)
   useEffect(() => {
     const sessionId = citrixState.citrixSessionId;
-    if (!isTauriRuntime() || !sessionId || !citrixState.embedInTab) return;
+    if (!isTauriRuntime() || !sessionId) return;
 
     const syncBounds = () => {
       const bounds = computeBounds();
@@ -92,6 +92,16 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
       tauriBridge
         .citrixUpdateBounds(sessionId, bounds, shouldShow)
         .then((updated) => {
+          if (updated?.ended) {
+            tauriBridge.citrixCloseSession(sessionId, false).catch(() => {});
+            onUpdateState({
+              citrixSessionId: undefined,
+              embeddedReady: false,
+              status: updated.status,
+            });
+            onNotify(updated.status);
+            return;
+          }
           if (
             updated &&
             (updated.embeddedReady !== citrixState.embeddedReady ||
@@ -112,26 +122,23 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
     if (el && ro) ro.observe(el);
     window.addEventListener('resize', syncBounds);
 
-    // Poll leggero finché l'HWND non risulta agganciato
-    let pollTimer: number | null = null;
-    if (!citrixState.embeddedReady) {
-      pollTimer = window.setInterval(syncBounds, 600);
-    }
+    // Frequente finché la finestra non è agganciata, poi solo per accorgersi della chiusura
+    const pollTimer = window.setInterval(syncBounds, citrixState.embeddedReady ? 2000 : 600);
 
     return () => {
       ro?.disconnect();
       window.removeEventListener('resize', syncBounds);
-      if (pollTimer !== null) window.clearInterval(pollTimer);
+      window.clearInterval(pollTimer);
     };
   }, [
     citrixState.citrixSessionId,
-    citrixState.embedInTab,
     citrixState.embeddedReady,
     citrixState.status,
     isVisible,
     overlayActive,
     computeBounds,
     onUpdateState,
+    onNotify,
   ]);
 
   const launchIcaFile = async (file: File) => {
@@ -182,13 +189,14 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
     const sid = citrixState.citrixSessionId;
     if (!sid || !isTauriRuntime()) return;
     try {
-      await tauriBridge.citrixCloseSession(sid, logoff);
-      onUpdateState({
-        citrixSessionId: undefined,
-        embeddedReady: false,
-        status: logoff ? 'Logoff sessione Citrix completato.' : 'Sessione Citrix disconnessa.',
-      });
-      onNotify(logoff ? 'Logoff Citrix inviato.' : 'Sessione Citrix disconnessa.');
+      const done = await tauriBridge.citrixCloseSession(sid, logoff);
+      const status = !logoff
+        ? 'Sessione Citrix disconnessa.'
+        : done
+          ? 'Logoff Citrix inviato.'
+          : 'Logoff non disponibile: sessione solo disconnessa. Per uscire usa Disconnetti utente dentro la sessione.';
+      onUpdateState({ citrixSessionId: undefined, embeddedReady: false, status });
+      onNotify(status);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       onNotify(`Errore chiusura sessione Citrix: ${msg}`);
@@ -365,9 +373,7 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
                 <p className="text-[#9AA7BC] leading-relaxed">
                   Trascina qui un file <span className="font-mono text-[#E6EDF3]">.ica</span>{' '}
                   scaricato da StoreFront / NetScaler oppure selezionalo dal PC. Connsole
-                  rileva dinamicamente <span className="font-mono">CCMSDK64.dll</span> e{' '}
-                  <span className="font-mono">wfica32.exe</span> e aggancia la finestra dentro
-                  questo tab.
+                  usa Citrix Workspace installato sul PC e aggancia la finestra dentro questo tab.
                 </p>
               </div>
             </div>

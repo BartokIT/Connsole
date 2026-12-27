@@ -1,0 +1,20 @@
+[Encoding]
+InputEncoding=UTF8
+
+[WFClient]
+Version=2
+
+[ApplicationServers]
+Prova=
+
+[Prova]
+Title=Prova Connsole
+Address=127.0.0.1:1494
+InitialProgram=#Prova
+TransportDriver=TCP/IP
+WinStationDriver=ICA 3.0
+TWIMode=On
+SimMode=desktop
+
+[Compress]
+DriverName=PDCOMP.DLL

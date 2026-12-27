@@ -251,8 +251,8 @@ export interface CitrixSessionInfo {
   embedInTab: boolean;
   embeddedReady: boolean;
   ccmSdkUsed: boolean;
-  pid: number | null;
   status: string;
+  ended: boolean;
 }
 
 /** Ritorna `true` quando Connsole gira dentro la finestra desktop nativa Tauri v2. */
@@ -554,7 +554,8 @@ export const tauriBridge = {
     return invokeTauri<void>('citrix_focus_session', { sessionId });
   },
 
-  citrixCloseSession(sessionId: string, logoff: boolean): Promise<void> {
-    return invokeTauri<void>('citrix_close_session', { sessionId, logoff });
+  /** false: logoff non possibile, sessione solo disconnessa */
+  citrixCloseSession(sessionId: string, logoff: boolean): Promise<boolean> {
+    return invokeTauri<boolean>('citrix_close_session', { sessionId, logoff });
   },
 };

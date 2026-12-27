@@ -644,7 +644,7 @@ fn citrix_close_session(
     state: State<'_, AppState>,
     session_id: String,
     logoff: bool,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     state
         .citrix_ica
         .close_session(&session_id, logoff)

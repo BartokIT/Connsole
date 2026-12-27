@@ -90,7 +90,7 @@ Tutte le scorciatoie applicative sono confinate su `Ctrl+Shift+*` per lasciare l
 
 ## Installazione rapida (Windows 11 x64)
 
-1. Scarica `Connsole-v0.3.0-windows-x64.zip` dalla pagina [Releases](https://github.com/BartokIT/Connsole/releases/latest).
+1. Scarica `Connsole-v0.3.1-windows-x64.zip` dalla pagina [Releases](https://github.com/BartokIT/Connsole/releases/latest).
 2. Estrai l'archivio in una cartella a piacere (mantieni `Connsole.exe` e `WebView2Loader.dll` insieme).
 3. Avvia **`Connsole.exe`** (WebView2 è già preinstallato su Windows 11).
 
@@ -135,3 +135,11 @@ docker run --rm -v "${PWD}:/workspace" -w /workspace/src-tauri rust:latest bash 
 ```
 
 La bash incorporata è in `src-tauri/resources/bash-minimal.tar.xz`; per aggiornarla usa `scripts/build-bash-bundle.sh`.
+
+### Provare le sessioni Citrix senza un server
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\citrix-sim\start.ps1
+```
+
+Avvia Connsole (l'ultima build in `dist-win`, oppure quella indicata con `-Connsole`) con un client Citrix simulato, senza toccare quello installato. Poi apri `scripts/citrix-sim/prova.ica` in un tab Citrix; la chiave `SimMode` del file simula altri casi (`desktop`, `fail`, `stubborn`, `viewer`).
