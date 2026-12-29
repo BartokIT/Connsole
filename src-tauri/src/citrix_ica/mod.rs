@@ -189,6 +189,11 @@ impl CitrixIcaManager {
             return Err(error).context("Impossibile avviare il client Citrix");
         }
 
+        if request.embed_in_tab {
+            let sessions = Arc::clone(&self.sessions);
+            let id = id.clone();
+            std::thread::spawn(move || follow_keyboard_focus(sessions, id));
+        }
         let sessions = Arc::clone(&self.sessions);
         std::thread::spawn(move || watch_session(sessions, id, before.windows));
 
@@ -252,7 +257,11 @@ impl CitrixIcaManager {
         let Some(sess) = guard.get(session_id) else {
             return Err(anyhow!("Sessione Citrix non trovata"));
         };
-        focus_session_window(sess.parent_hwnd, sess.embedded_hwnd, &sess.owned.pids);
+        let (parent, embedded, pids) =
+            (sess.parent_hwnd, sess.embedded_hwnd, sess.owned.pids.clone());
+        drop(guard);
+        // Su un altro thread: un client Citrix bloccato non deve bloccare Connsole
+        std::thread::spawn(move || focus_session_window(parent, embedded, &pids));
         Ok(())
     }
 
@@ -961,14 +970,151 @@ fn apply_embedded_window_geometry(hwnd: isize, bounds: CitrixBounds, visible: bo
 
 #[cfg(windows)]
 fn focus_session_window(parent: isize, embedded: isize, pids: &HashSet<u32>) {
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
     use windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
     unsafe {
         if embedded != 0 {
             SetForegroundWindow(parent as _);
-            SetFocus(embedded as _);
+            give_keyboard_focus(parent, input_window(embedded));
         } else if let Some(window) = choose_window(&session_windows(pids)) {
             SetForegroundWindow(window.hwnd as _);
+        }
+    }
+}
+
+/// La finestra più interna al centro di quella agganciata: è lì che Citrix riceve i tasti, non
+/// nella cornice esterna.
+#[cfg(windows)]
+fn input_window(embedded: isize) -> isize {
+    use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        ChildWindowFromPointEx, GetClientRect, CWP_SKIPDISABLED, CWP_SKIPINVISIBLE,
+    };
+    let mut current = embedded as HWND;
+    // Limite di sicurezza: le finestre possono cambiare durante la ricerca
+    for _ in 0..16 {
+        let mut rect: RECT = unsafe { std::mem::zeroed() };
+        let child = unsafe {
+            GetClientRect(current, &mut rect);
+            let center = POINT { x: rect.right / 2, y: rect.bottom / 2 };
+            ChildWindowFromPointEx(current, center, CWP_SKIPDISABLED | CWP_SKIPINVISIBLE)
+        };
+        if child.is_null() || child == current {
+            break;
+        }
+        current = child;
+    }
+    current as isize
+}
+
+/// `SetFocus` agisce solo sulle finestre della propria coda di input: ci si collega per il tempo
+/// necessario a quelle di Connsole e di Citrix. Non chiamare dal thread dell'interfaccia.
+#[cfg(windows)]
+fn give_keyboard_focus(parent: isize, target: isize) {
+    use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+    use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+    unsafe {
+        let current = GetCurrentThreadId();
+        let parent_thread = GetWindowThreadProcessId(parent as _, std::ptr::null_mut());
+        let target_thread = GetWindowThreadProcessId(target as _, std::ptr::null_mut());
+        if parent_thread == 0 || target_thread == 0 {
+            return;
+        }
+        let parent_attached = AttachThreadInput(current, parent_thread, 1) != 0;
+        let target_attached =
+            target_thread != parent_thread && AttachThreadInput(current, target_thread, 1) != 0;
+        SetFocus(target as _);
+        if target_attached {
+            AttachThreadInput(current, target_thread, 0);
+        }
+        if parent_attached {
+            AttachThreadInput(current, parent_thread, 0);
+        }
+    }
+}
+
+/// La finestra con il focus della tastiera nell'applicazione in primo piano (0: nessuna).
+#[cfg(windows)]
+fn focused_window() -> isize {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GUITHREADINFO};
+    unsafe {
+        let mut info: GUITHREADINFO = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
+        if GetGUIThreadInfo(0, &mut info) == 0 {
+            return 0;
+        }
+        info.hwndFocus as isize
+    }
+}
+
+/// Una finestra agganciata non viene più attivata da Windows, quindi con un clic riceve il mouse
+/// ma non la tastiera: qui si passa il focus quando si fa clic nella sessione, e lo si
+/// ripristina quando si torna al tab o a Connsole.
+#[cfg(windows)]
+fn follow_keyboard_focus(
+    sessions: Arc<Mutex<HashMap<String, ActiveCitrixSession>>>,
+    session_id: String,
+) {
+    use windows_sys::Win32::Foundation::{HWND, POINT};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetCursorPos, GetForegroundWindow, IsChild, IsWindowVisible, WindowFromPoint,
+    };
+
+    let mut button_down = false;
+    // La sessione appena aperta riceve subito la tastiera
+    let mut had_focus = true;
+    let mut previous = 0;
+    loop {
+        std::thread::sleep(Duration::from_millis(30));
+        let (parent, embedded, visible) = {
+            let Ok(guard) = sessions.lock() else { return };
+            let Some(sess) = guard.get(&session_id).filter(|sess| !sess.info.ended) else { return };
+            (sess.parent_hwnd, sess.embedded_hwnd, sess.visible)
+        };
+
+        // Tutti i pulsanti vanno letti sempre: la lettura azzera i clic già avvenuti
+        let pressed = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON]
+            .iter()
+            .filter(|key| unsafe { GetAsyncKeyState(i32::from(**key)) } != 0)
+            .count()
+            > 0;
+        let clicked = pressed && !button_down;
+        button_down = pressed;
+
+        let ready = embedded != 0
+            && visible
+            && unsafe {
+                GetForegroundWindow() as isize == parent && IsWindowVisible(embedded as HWND) != 0
+            };
+        if !ready {
+            previous = 0;
+            continue;
+        }
+        let returned = previous != embedded;
+        previous = embedded;
+
+        let inside = |hwnd: isize| {
+            hwnd == embedded || unsafe { IsChild(embedded as HWND, hwnd as HWND) } != 0
+        };
+        let focused = focused_window();
+        if clicked {
+            let mut point = POINT { x: 0, y: 0 };
+            let under_mouse = unsafe {
+                GetCursorPos(&mut point);
+                WindowFromPoint(point) as isize
+            };
+            had_focus = inside(under_mouse);
+            // Se il client ha già scelto una propria finestra interna, va rispettata
+            if had_focus && (focused == embedded || !inside(focused)) && focused != under_mouse {
+                give_keyboard_focus(parent, under_mouse);
+            }
+        } else if returned && had_focus {
+            give_keyboard_focus(parent, input_window(embedded));
+        } else {
+            had_focus = inside(focused);
         }
     }
 }
@@ -1050,6 +1196,13 @@ fn apply_embedded_window_geometry(_hwnd: isize, _bounds: CitrixBounds, _visible:
 
 #[cfg(not(windows))]
 fn focus_session_window(_parent: isize, _embedded: isize, _pids: &HashSet<u32>) {}
+
+#[cfg(not(windows))]
+fn follow_keyboard_focus(
+    _sessions: Arc<Mutex<HashMap<String, ActiveCitrixSession>>>,
+    _session_id: String,
+) {
+}
 
 #[cfg(not(windows))]
 fn close_session_windows(_embedded: isize, _pids: &HashSet<u32>) {}
