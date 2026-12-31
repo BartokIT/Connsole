@@ -13,8 +13,11 @@ use citrix_ica::{
 };
 use mcp::{LocalMcpManager, McpPermissions, McpServerStatus, TerminalBufferRegistry};
 use platform::citrix::{
-    acquire_per_session_mutex, detect_runtime_profile, load_enterprise_policy, EnterprisePolicy,
-    RuntimeProfile, SessionMutexGuard,
+    acquire_per_session_mutex, collect_ica_args, detect_runtime_profile,
+    focus_existing_connsole_window, load_enterprise_policy, read_pending_ica_files,
+    register_ica_file_association_hkcu, send_args_to_primary_instance,
+    spawn_single_instance_listener, EnterprisePolicy, PendingIcaFile, RuntimeProfile,
+    SessionMutexGuard,
 };
 use proxy::{ProxyManager, ProxySettings, ProxyStatus, ProxyTestResult};
 use pty::{LocalPtyRequest, PtyManager, PtyOpenResponse};
@@ -41,6 +44,7 @@ pub struct AppState {
     pub acp: AcpManager,
     pub mcp: LocalMcpManager,
     pub citrix_ica: CitrixIcaManager,
+    pub pending_ica_files: std::sync::Mutex<Vec<PendingIcaFile>>,
     _session_mutex: SessionMutexGuard,
 }
 
@@ -651,10 +655,401 @@ fn citrix_close_session(
         .map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+fn take_pending_ica_files(state: State<'_, AppState>) -> Vec<PendingIcaFile> {
+    state
+        .pending_ica_files
+        .lock()
+        .map(|mut guard| std::mem::take(&mut *guard))
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn register_ica_file_association() -> Result<String, String> {
+    register_ica_file_association_hkcu()
+}
+
+#[tauri::command]
+fn get_default_downloads_dir() -> String {
+    dirs::download_dir()
+        .or_else(dirs::home_dir)
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|| r"C:\Users\Public\Downloads".to_string())
+}
+
+#[tauri::command]
+async fn pick_local_file(
+    window: tauri::WebviewWindow,
+    initial_dir: Option<String>,
+) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    let owner_hwnd: isize = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    #[cfg(not(windows))]
+    let owner_hwnd: isize = {
+        let _ = &window;
+        0
+    };
+
+    tokio::task::spawn_blocking(move || open_local_file_dialog(owner_hwnd, initial_dir))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn pick_local_folder(
+    window: tauri::WebviewWindow,
+    initial_dir: Option<String>,
+) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    let owner_hwnd: isize = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    #[cfg(not(windows))]
+    let owner_hwnd: isize = {
+        let _ = &window;
+        0
+    };
+
+    tokio::task::spawn_blocking(move || open_local_folder_dialog(owner_hwnd, initial_dir))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn pick_ica_file(window: tauri::WebviewWindow) -> Result<Option<PendingIcaFile>, String> {
+    #[cfg(windows)]
+    let owner_hwnd: isize = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    #[cfg(not(windows))]
+    let owner_hwnd: isize = {
+        let _ = &window;
+        0
+    };
+
+    let chosen = tokio::task::spawn_blocking(move || open_ica_file_dialog(owner_hwnd))
+        .await
+        .map_err(|e| e.to_string())??;
+
+    Ok(chosen.and_then(|path| read_pending_ica_files(&[path]).into_iter().next()))
+}
+
+#[cfg(windows)]
+fn open_ica_file_dialog(owner_hwnd: isize) -> Result<Option<String>, String> {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
+        OPENFILENAMEW,
+    };
+
+    fn to_wide_null(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    let resolved_dir = dirs::download_dir().or_else(dirs::home_dir);
+    let initial_dir_wide = resolved_dir.map(|d| to_wide_null(&d.to_string_lossy()));
+    let title_wide = to_wide_null("Seleziona file sessione Citrix (.ica)");
+    let filter_wide: Vec<u16> = "File Citrix ICA (*.ica)\0*.ica\0Tutti i file (*.*)\0*.*\0\0"
+        .encode_utf16()
+        .collect();
+    let mut file_buf = vec![0u16; 4096];
+
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = owner_hwnd as HWND;
+    ofn.lpstrFilter = filter_wide.as_ptr();
+    ofn.nFilterIndex = 1;
+    ofn.lpstrFile = file_buf.as_mut_ptr();
+    ofn.nMaxFile = file_buf.len() as u32;
+    ofn.lpstrInitialDir = initial_dir_wide
+        .as_ref()
+        .map_or(std::ptr::null(), |w| w.as_ptr());
+    ofn.lpstrTitle = title_wide.as_ptr();
+    ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
+    if ok == 0 {
+        return Ok(None);
+    }
+
+    let len = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+    let chosen = String::from_utf16_lossy(&file_buf[..len]);
+    if chosen.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(chosen))
+    }
+}
+
+#[cfg(not(windows))]
+fn open_ica_file_dialog(_owner_hwnd: isize) -> Result<Option<String>, String> {
+    Ok(None)
+}
+
+#[cfg(windows)]
+fn open_local_file_dialog(
+    owner_hwnd: isize,
+    initial_dir: Option<String>,
+) -> Result<Option<String>, String> {
+    use std::path::PathBuf;
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
+        OPENFILENAMEW,
+    };
+
+    fn to_wide_null(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    let resolved_dir: Option<PathBuf> = initial_dir
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+        .filter(|p| p.is_dir())
+        .or_else(dirs::download_dir)
+        .or_else(dirs::home_dir);
+
+    let initial_dir_wide = resolved_dir.map(|d| to_wide_null(&d.to_string_lossy()));
+    let title_wide = to_wide_null("Seleziona file da caricare via SFTP");
+    let filter_wide: Vec<u16> = "Tutti i file (*.*)\0*.*\0\0".encode_utf16().collect();
+    let mut file_buf = vec![0u16; 4096];
+
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = owner_hwnd as HWND;
+    ofn.lpstrFilter = filter_wide.as_ptr();
+    ofn.nFilterIndex = 1;
+    ofn.lpstrFile = file_buf.as_mut_ptr();
+    ofn.nMaxFile = file_buf.len() as u32;
+    ofn.lpstrInitialDir = initial_dir_wide
+        .as_ref()
+        .map_or(std::ptr::null(), |w| w.as_ptr());
+    ofn.lpstrTitle = title_wide.as_ptr();
+    ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
+    if ok == 0 {
+        return Ok(None);
+    }
+
+    let len = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+    let chosen = String::from_utf16_lossy(&file_buf[..len]);
+    if chosen.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(chosen))
+    }
+}
+
+#[cfg(windows)]
+fn open_local_folder_dialog(
+    owner_hwnd: isize,
+    initial_dir: Option<String>,
+) -> Result<Option<String>, String> {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::System::Com::{
+        CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED,
+    };
+    use windows_sys::Win32::UI::Shell::{
+        SHBrowseForFolderW, SHGetPathFromIDListW, BFFM_INITIALIZED, BFFM_SETSELECTIONW,
+        BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW;
+
+    fn to_wide_null(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    unsafe extern "system" fn browse_callback(
+        hwnd: HWND,
+        umsg: u32,
+        _lparam: LPARAM,
+        lpdata: LPARAM,
+    ) -> i32 {
+        if umsg == BFFM_INITIALIZED && lpdata != 0 {
+            SendMessageW(hwnd, BFFM_SETSELECTIONW, 1, lpdata);
+        }
+        0
+    }
+
+    let title_wide = to_wide_null("Seleziona cartella locale SFTP (Download / Upload)");
+    let initial_wide = initial_dir
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(to_wide_null);
+    let mut display_name = vec![0u16; 260];
+
+    unsafe {
+        let co_hr = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+        let mut bi: BROWSEINFOW = std::mem::zeroed();
+        bi.hwndOwner = owner_hwnd as HWND;
+        bi.pszDisplayName = display_name.as_mut_ptr();
+        bi.lpszTitle = title_wide.as_ptr();
+        bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+        if let Some(ref init_w) = initial_wide {
+            bi.lpfn = Some(browse_callback);
+            bi.lParam = init_w.as_ptr() as LPARAM;
+        }
+
+        let pidl = SHBrowseForFolderW(&mut bi);
+        let result = if pidl.is_null() {
+            Ok(None)
+        } else {
+            let mut path_buf = vec![0u16; 4096];
+            let ok = SHGetPathFromIDListW(pidl, path_buf.as_mut_ptr());
+            CoTaskMemFree(pidl as *const _);
+            if ok != 0 {
+                let len = path_buf
+                    .iter()
+                    .position(|&c| c == 0)
+                    .unwrap_or(path_buf.len());
+                let chosen = String::from_utf16_lossy(&path_buf[..len]);
+                if chosen.is_empty() {
+                    Ok(None)
+                } else {
+                    Ok(Some(chosen))
+                }
+            } else {
+                Ok(None)
+            }
+        };
+
+        if co_hr >= 0 {
+            CoUninitialize();
+        }
+        result
+    }
+}
+
+#[cfg(not(windows))]
+fn open_local_file_dialog(
+    _owner_hwnd: isize,
+    _initial_dir: Option<String>,
+) -> Result<Option<String>, String> {
+    Ok(None)
+}
+
+#[cfg(not(windows))]
+fn open_local_folder_dialog(
+    _owner_hwnd: isize,
+    _initial_dir: Option<String>,
+) -> Result<Option<String>, String> {
+    Ok(None)
+}
+
+#[tauri::command]
+async fn pick_ssh_key_file(
+    window: tauri::WebviewWindow,
+    initial_path: Option<String>,
+) -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    let owner_hwnd: isize = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
+    #[cfg(not(windows))]
+    let owner_hwnd: isize = {
+        let _ = &window;
+        0
+    };
+
+    tokio::task::spawn_blocking(move || open_ssh_key_file_dialog(owner_hwnd, initial_path))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[cfg(windows)]
+fn open_ssh_key_file_dialog(
+    owner_hwnd: isize,
+    initial_path: Option<String>,
+) -> Result<Option<String>, String> {
+    use std::path::PathBuf;
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::UI::Controls::Dialogs::{
+        GetOpenFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR, OFN_PATHMUSTEXIST,
+        OPENFILENAMEW,
+    };
+
+    fn to_wide_null(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    let initial_dir: Option<PathBuf> = initial_path
+        .as_deref()
+        .map(|raw| raw.trim())
+        .filter(|s| !s.is_empty())
+        .map(|raw| {
+            if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
+                if let Some(home) = dirs::home_dir() {
+                    return home.join(rest);
+                }
+            }
+            PathBuf::from(raw)
+        })
+        .and_then(|p| {
+            if p.is_dir() {
+                Some(p)
+            } else {
+                p.parent().filter(|parent| parent.is_dir()).map(PathBuf::from)
+            }
+        })
+        .or_else(|| {
+            dirs::home_dir()
+                .map(|h| h.join(".ssh"))
+                .filter(|p| p.is_dir())
+        })
+        .or_else(dirs::home_dir);
+
+    let initial_dir_wide = initial_dir.map(|d| to_wide_null(&d.to_string_lossy()));
+    let title_wide = to_wide_null("Seleziona chiave privata SSH");
+    let filter_wide: Vec<u16> = "Chiavi SSH (*.pem;*.key;*.ppk;id_*)\0*.pem;*.key;*.ppk;id_*\0Tutti i file (*.*)\0*.*\0\0"
+        .encode_utf16()
+        .collect();
+    let mut file_buf = vec![0u16; 4096];
+
+    let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
+    ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
+    ofn.hwndOwner = owner_hwnd as HWND;
+    ofn.lpstrFilter = filter_wide.as_ptr();
+    ofn.nFilterIndex = 2; // Mostra tutti i file di default (le chiavi SSH spesso non hanno estensione)
+    ofn.lpstrFile = file_buf.as_mut_ptr();
+    ofn.nMaxFile = file_buf.len() as u32;
+    ofn.lpstrInitialDir = initial_dir_wide
+        .as_ref()
+        .map_or(std::ptr::null(), |w| w.as_ptr());
+    ofn.lpstrTitle = title_wide.as_ptr();
+    ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+    let ok = unsafe { GetOpenFileNameW(&mut ofn) };
+    if ok == 0 {
+        return Ok(None);
+    }
+
+    let len = file_buf.iter().position(|&c| c == 0).unwrap_or(file_buf.len());
+    let chosen = String::from_utf16_lossy(&file_buf[..len]);
+    if chosen.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(chosen))
+    }
+}
+
+#[cfg(not(windows))]
+fn open_ssh_key_file_dialog(
+    _owner_hwnd: isize,
+    _initial_path: Option<String>,
+) -> Result<Option<String>, String> {
+    Ok(None)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let runtime_profile = detect_runtime_profile();
+    let startup_ica_paths = collect_ica_args();
     let session_mutex = acquire_per_session_mutex(runtime_profile.windows_session_id);
+    if !session_mutex.is_primary {
+        send_args_to_primary_instance(runtime_profile.windows_session_id, &startup_ica_paths);
+        focus_existing_connsole_window();
+        return;
+    }
+    let pending_ica = read_pending_ica_files(&startup_ica_paths);
+    let windows_session_id = runtime_profile.windows_session_id;
     let enterprise_policy = load_enterprise_policy();
     let storage = StorageManager::open_default().ok();
     let portable_vault = PortableEncryptedVault::default_instance();
@@ -686,6 +1081,7 @@ pub fn run() {
         acp: AcpManager::new(),
         mcp,
         citrix_ica: CitrixIcaManager::new(),
+        pending_ica_files: std::sync::Mutex::new(pending_ica),
         _session_mutex: session_mutex,
     };
 
@@ -693,6 +1089,7 @@ pub fn run() {
         .manage(app_state)
         .setup(move |app| {
             mcp_for_setup.attach_app_handle(app.handle().clone());
+            spawn_single_instance_listener(windows_session_id, app.handle().clone());
             if use_native_titlebar {
                 if let Some(win) = app.get_webview_window("main") {
                     let _ = win.set_decorations(true);
@@ -703,6 +1100,13 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_runtime_profile,
             get_enterprise_policy,
+            take_pending_ica_files,
+            register_ica_file_association,
+            get_default_downloads_dir,
+            pick_ssh_key_file,
+            pick_local_file,
+            pick_local_folder,
+            pick_ica_file,
             proxy_configure,
             proxy_set_password,
             proxy_test,

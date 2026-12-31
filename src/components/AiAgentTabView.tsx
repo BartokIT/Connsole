@@ -1,7 +1,12 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
   Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  FileText,
   FolderOpen,
   Plug,
   RefreshCw,
@@ -17,11 +22,312 @@ import {
   AiAgentProvider,
   AiAgentTabState,
   AiPermissionRequest,
+  AiToolCallRecord,
   LocalMcpState,
   SessionProfile,
   WorkspaceTab,
 } from '../types';
 import { MarkdownContent } from './MarkdownContent';
+
+function getToolCategoryIcon(tc: AiToolCallRecord) {
+  if (tc.source === 'mcp-connsole') {
+    return <Plug className="w-3 h-3 text-[#4ADE80] shrink-0" />;
+  }
+  const lower = `${tc.toolName} ${tc.summary}`.toLowerCase();
+  if (
+    lower.includes('exec') ||
+    lower.includes('bash') ||
+    lower.includes('cmd') ||
+    lower.includes('shell') ||
+    lower.includes('command') ||
+    lower.includes('powershell') ||
+    lower.includes('terminal')
+  ) {
+    return <Terminal className="w-3 h-3 text-[#7DD3FC] shrink-0" />;
+  }
+  if (
+    lower.includes('file') ||
+    lower.includes('read') ||
+    lower.includes('write') ||
+    lower.includes('edit') ||
+    lower.includes('patch')
+  ) {
+    return <FileText className="w-3 h-3 text-[#C4B5FD] shrink-0" />;
+  }
+  return <Wrench className="w-3 h-3 text-[#9AA7BC] shrink-0" />;
+}
+
+const FoldableToolCallRow: React.FC<{ tc: AiToolCallRecord }> = ({ tc }) => {
+  const [expanded, setExpanded] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const hasDetail = Boolean(tc.outputPreview || (tc.summary && tc.summary !== tc.toolName));
+  const primaryLabel =
+    tc.summary && tc.summary.length > 0 && tc.toolName.toLowerCase() === 'execute'
+      ? tc.summary
+      : tc.toolName;
+  const secondaryLabel =
+    primaryLabel === tc.summary ? tc.toolName : tc.summary;
+
+  return (
+    <div className="rounded border border-[#222C3E] bg-[#0C1018] overflow-hidden">
+      <button
+        type="button"
+        onClick={() => hasDetail && setExpanded((v) => !v)}
+        className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[11px] transition-colors ${
+          hasDetail ? 'hover:bg-[#131A27] cursor-pointer' : 'cursor-default'
+        }`}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          {hasDetail ? (
+            expanded ? (
+              <ChevronDown className="w-3 h-3 text-[#6E7C91] shrink-0" />
+            ) : (
+              <ChevronRight className="w-3 h-3 text-[#6E7C91] shrink-0" />
+            )
+          ) : (
+            <span className="w-3 shrink-0" />
+          )}
+          {getToolCategoryIcon(tc)}
+          <span className="font-mono text-[#D8E1EB] truncate">{primaryLabel}</span>
+          {secondaryLabel && secondaryLabel !== primaryLabel && (
+            <span className="text-[#7D8A9E] truncate hidden sm:inline">
+              · {secondaryLabel}
+            </span>
+          )}
+        </div>
+        <span className="flex items-center gap-1 shrink-0 font-mono text-[10px]">
+          {tc.status === 'blocked' ? (
+            <span className="text-[#FBBF24]">bloccato</span>
+          ) : (
+            <CheckCircle2 className="w-3 h-3 text-[#4ADE80]" />
+          )}
+        </span>
+      </button>
+
+      {expanded && hasDetail && (
+        <div className="px-3 py-2 border-t border-[#1D2636] bg-[#080B11] space-y-1.5">
+          {tc.summary && (
+            <div className="font-mono text-[11px] text-[#9EB0C8] break-all">
+              {tc.summary}
+            </div>
+          )}
+          {tc.outputPreview && (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(tc.outputPreview || '').catch(() => {});
+                  setCopied(true);
+                  window.setTimeout(() => setCopied(false), 1400);
+                }}
+                title="Copia output"
+                className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#161D2B] hover:bg-[#222C40] border border-[#2A364D] rounded text-[10px] text-[#9AA7BC] hover:text-white cursor-pointer"
+              >
+                <Copy className="w-2.5 h-2.5" />
+                <span>{copied ? 'Copiato' : 'Copia'}</span>
+              </button>
+              <pre className="p-2 pr-16 bg-[#05070B] border border-[#1A2232] rounded font-mono text-[10.5px] text-[#B8C5D8] max-h-64 overflow-auto whitespace-pre-wrap break-words">
+                {tc.outputPreview}
+              </pre>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const FoldablePermissionCard: React.FC<{
+  messageId: string;
+  permission: AiPermissionRequest;
+  onRespondPermission: (
+    messageId: string,
+    permission: AiPermissionRequest,
+    decision: 'approved' | 'rejected'
+  ) => void;
+}> = ({ messageId, permission, onRespondPermission }) => {
+  const [expanded, setExpanded] = useState(permission.status === 'pending');
+
+  // Quando è già risolta (approvata o rifiutata), collassa automaticamente in 1 riga stile Claude Code / Antigravity
+  const isPending = permission.status === 'pending';
+  const showBody = isPending || expanded;
+
+  return (
+    <div
+      className={`rounded border overflow-hidden ${
+        permission.status === 'approved'
+          ? 'bg-[#0D1A14] border-[#22C55E]/35'
+          : permission.status === 'rejected'
+            ? 'bg-[#1D1214] border-[#EF4444]/35'
+            : 'bg-[#1C1B14] border-[#F59E0B]/50'
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => !isPending && setExpanded((v) => !v)}
+        className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left text-[11px] ${
+          isPending ? 'cursor-default' : 'hover:bg-white/5 cursor-pointer'
+        }`}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          {!isPending &&
+            (expanded ? (
+              <ChevronDown className="w-3 h-3 text-[#8B98AD] shrink-0" />
+            ) : (
+              <ChevronRight className="w-3 h-3 text-[#8B98AD] shrink-0" />
+            ))}
+          <ShieldAlert
+            className={`w-3.5 h-3.5 shrink-0 ${
+              permission.status === 'approved'
+                ? 'text-[#4ADE80]'
+                : permission.status === 'rejected'
+                  ? 'text-[#F87171]'
+                  : 'text-[#FBBF24]'
+            }`}
+          />
+          <span className="font-medium text-[#E6EDF3] truncate">{permission.title}</span>
+        </div>
+        <span
+          className={`font-mono text-[10px] shrink-0 ${
+            permission.status === 'approved'
+              ? 'text-[#4ADE80]'
+              : permission.status === 'rejected'
+                ? 'text-[#F87171]'
+                : 'text-[#FDE68A]'
+          }`}
+        >
+          {isPending
+            ? 'Conferma richiesta'
+            : permission.status === 'approved'
+              ? 'Approvato'
+              : 'Rifiutato'}
+        </span>
+      </button>
+
+      {showBody && (
+        <div className="px-3 pb-2.5 pt-1 space-y-2 border-t border-white/5">
+          <p className="text-[11px] text-[#C9D4E3]">{permission.detail}</p>
+
+          {permission.command && (
+            <div className="px-2.5 py-1.5 bg-[#0A0D13] border border-[#2B3548] rounded font-mono text-[11px] text-[#4CC2FF] overflow-x-auto">
+              $ {permission.command}
+            </div>
+          )}
+
+          {permission.diffPreview && (
+            <pre className="p-2 bg-[#0A0D13] border border-[#2B3548] rounded font-mono text-[10.5px] text-[#C9D4E3] max-h-56 overflow-auto whitespace-pre-wrap">
+              {permission.diffPreview}
+            </pre>
+          )}
+
+          {isPending && (
+            <div className="flex items-center gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => onRespondPermission(messageId, permission, 'approved')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#4ADE80] hover:bg-[#6EE7B7] text-[#0A0F0C] font-semibold rounded text-[11px] cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+                {permission.kind === 'run-in-ssh-tab'
+                  ? `Approva ed esegui in "${permission.targetTabTitle || 'SSH'}"`
+                  : 'Approva'}
+              </button>
+              <button
+                type="button"
+                onClick={() => onRespondPermission(messageId, permission, 'rejected')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#232A38] hover:bg-[#2E384B] border border-[#3A465C] text-[#E6EDF3] rounded text-[11px] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5 text-[#F87171]" />
+                Rifiuta
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const FoldableActivityGroup: React.FC<{
+  messages: AiAgentMessage[];
+  onRespondPermission: (
+    messageId: string,
+    permission: AiPermissionRequest,
+    decision: 'approved' | 'rejected'
+  ) => void;
+}> = ({ messages, onRespondPermission }) => {
+  const toolCalls = useMemo(
+    () => messages.flatMap((m) => m.toolCalls || []),
+    [messages]
+  );
+  const resolvedPermissions = useMemo(
+    () =>
+      messages
+        .filter((m) => m.permissionRequest && m.permissionRequest.status !== 'pending')
+        .map((m) => ({ messageId: m.id, permission: m.permissionRequest! })),
+    [messages]
+  );
+  const pendingPermissions = useMemo(
+    () =>
+      messages
+        .filter((m) => m.permissionRequest && m.permissionRequest.status === 'pending')
+        .map((m) => ({ messageId: m.id, permission: m.permissionRequest! })),
+    [messages]
+  );
+
+  const totalSteps = toolCalls.length + resolvedPermissions.length;
+  const [groupOpen, setGroupOpen] = useState(totalSteps <= 1);
+
+  return (
+    <div className="max-w-[92%] space-y-1.5">
+      {totalSteps > 1 && (
+        <button
+          type="button"
+          onClick={() => setGroupOpen((v) => !v)}
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#121722] hover:bg-[#192132] border border-[#242F43] text-[11px] text-[#9AA7BC] hover:text-white cursor-pointer transition-colors"
+        >
+          {groupOpen ? (
+            <ChevronDown className="w-3 h-3 text-[#4CC2FF]" />
+          ) : (
+            <ChevronRight className="w-3 h-3 text-[#4CC2FF]" />
+          )}
+          <Wrench className="w-3 h-3 text-[#A78BFA]" />
+          <span>
+            {groupOpen
+              ? `Nascondi ${totalSteps} azioni eseguite`
+              : `${totalSteps} azioni eseguite · clicca per espandere`}
+          </span>
+        </button>
+      )}
+
+      {(groupOpen || totalSteps <= 1) && (
+        <div className="pl-2.5 border-l-2 border-[#232E44] space-y-1">
+          {toolCalls.map((tc) => (
+            <FoldableToolCallRow key={tc.id} tc={tc} />
+          ))}
+          {resolvedPermissions.map(({ messageId, permission }) => (
+            <FoldablePermissionCard
+              key={`${messageId}-${permission.id}`}
+              messageId={messageId}
+              permission={permission}
+              onRespondPermission={onRespondPermission}
+            />
+          ))}
+        </div>
+      )}
+
+      {pendingPermissions.map(({ messageId, permission }) => (
+        <FoldablePermissionCard
+          key={`${messageId}-${permission.id}`}
+          messageId={messageId}
+          permission={permission}
+          onRespondPermission={onRespondPermission}
+        />
+      ))}
+    </div>
+  );
+};
 
 interface AiAgentTabViewProps {
   tabId: string;
@@ -209,12 +515,46 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
     return sess ? `${tab.title} (${sess.protocol.toUpperCase()})` : tab.title;
   };
 
+  // Auto-scroll fluido sui nuovi messaggi
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [agentState.messages.length]);
+
+  // Raggruppa le azioni/comandi consecutivi senza testo in un unico blocco comprimibile stile Claude Code / Antigravity
+  type StreamBlock =
+    | { kind: 'message'; msg: AiAgentMessage }
+    | { kind: 'activity'; id: string; messages: AiAgentMessage[] };
+
+  const streamBlocks = useMemo<StreamBlock[]>(() => {
+    const blocks: StreamBlock[] = [];
+    const isActivityOnly = (m: AiAgentMessage) =>
+      m.role === 'assistant' &&
+      !m.text.trim() &&
+      ((m.toolCalls && m.toolCalls.length > 0) || Boolean(m.permissionRequest));
+
+    for (const msg of agentState.messages) {
+      if (isActivityOnly(msg)) {
+        const last = blocks[blocks.length - 1];
+        if (last && last.kind === 'activity') {
+          last.messages.push(msg);
+        } else {
+          blocks.push({ kind: 'activity', id: `act-${msg.id}`, messages: [msg] });
+        }
+      } else {
+        blocks.push({ kind: 'message', msg });
+      }
+    }
+    return blocks;
+  }, [agentState.messages]);
+
   const renderMessage = (msg: AiAgentMessage) => {
     if (msg.role === 'system') {
       return (
         <div
           key={msg.id}
-          className="px-3 py-2 bg-[#121722] border border-[#242D3F] rounded text-[11px] font-mono text-[#9AA7BC]"
+          className="px-2.5 py-1 bg-[#11151E] border border-[#222B3B] rounded text-[11px] font-mono text-[#8B98AD]"
         >
           {msg.text}
         </div>
@@ -224,9 +564,9 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
     if (msg.role === 'user') {
       return (
         <div key={msg.id} className="flex justify-end">
-          <div className="max-w-[82%] px-3.5 py-2.5 bg-[#1A2A3D] border border-[#35567A] rounded-md text-xs text-[#EEF5FC] leading-relaxed">
-            <div className="flex items-center justify-between gap-4 mb-1 text-[10px] text-[#8EC5F5] font-mono">
-              <span>TU · HOST LOCALE</span>
+          <div className="max-w-[82%] px-3.5 py-2 bg-[#1A2A3D] border border-[#35567A] rounded-lg text-xs text-[#EEF5FC] leading-relaxed">
+            <div className="flex items-center justify-between gap-4 mb-0.5 text-[10px] text-[#8EC5F5] font-mono">
+              <span>TU</span>
               <span>{msg.timestamp}</span>
             </div>
             <p className="whitespace-pre-wrap">{msg.text}</p>
@@ -236,129 +576,35 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
     }
 
     return (
-      <div
-        key={msg.id}
-        className="max-w-[92%] space-y-2.5 px-3.5 py-3 bg-[#131823] border border-[#263044] rounded-md text-xs text-[#E6EDF3]"
-      >
-        <div className="flex items-center justify-between gap-3 text-[11px]">
-          <div className="flex items-center gap-2 font-semibold text-[#C4B5FD]">
-            <Bot className="w-3.5 h-3.5 text-[#A78BFA]" />
-            <span>{activeProvider.name}</span>
-            <span className="font-mono text-[10px] font-normal text-[#7D8FA8]">
-              {activeProvider.command} {activeProvider.args.join(' ')}
-            </span>
-          </div>
+      <div key={msg.id} className="max-w-[94%] space-y-2 text-xs text-[#E6EDF3]">
+        <div className="flex items-center gap-2 text-[11px]">
+          <Bot className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+          <span className="font-semibold text-[#E2D9FF]">{activeProvider.name}</span>
           <span className="font-mono text-[10px] text-[#6E7C91]">{msg.timestamp}</span>
         </div>
 
-        {/* Structured ACP / MCP Tool Calls */}
+        {/* Comandi e tool call ripiegati di default (espandibili al click) */}
         {msg.toolCalls && msg.toolCalls.length > 0 && (
-          <div className="space-y-1.5">
+          <div className="pl-2.5 border-l-2 border-[#232E44] space-y-1">
             {msg.toolCalls.map((tc) => (
-              <div
-                key={tc.id}
-                className="px-2.5 py-2 bg-[#0D1119] border border-[#242F43] rounded font-mono text-[11px]"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-[#7DD3FC]">
-                    {tc.source === 'mcp-connsole' ? (
-                      <Plug className="w-3 h-3 text-[#4ADE80]" />
-                    ) : (
-                      <Wrench className="w-3 h-3 text-[#A78BFA]" />
-                    )}
-                    <span>{tc.toolName}</span>
-                  </span>
-                  <span
-                    className={
-                      tc.status === 'blocked'
-                        ? 'text-[#FBBF24] text-[10px]'
-                        : 'text-[#4ADE80] text-[10px]'
-                    }
-                  >
-                    {tc.status === 'blocked' ? 'BLOCCATO POLICY MCP' : 'OK'}
-                  </span>
-                </div>
-                <p className="mt-1 text-[#A8B5C8] font-sans text-[11px]">{tc.summary}</p>
-                {tc.outputPreview && (
-                  <pre className="mt-1.5 p-2 bg-[#080B10] border border-[#1E2636] rounded text-[10.5px] text-[#9EB0C8] overflow-x-auto whitespace-pre-wrap">
-                    {tc.outputPreview}
-                  </pre>
-                )}
-              </div>
+              <FoldableToolCallRow key={tc.id} tc={tc} />
             ))}
           </div>
         )}
 
-        {msg.text && <MarkdownContent text={msg.text} />}
-
-        {/* Interactive ACP session/request_permission Card */}
-        {msg.permissionRequest && (
-          <div
-            className={`p-3 rounded border ${
-              msg.permissionRequest.status === 'approved'
-                ? 'bg-[#10241A] border-[#4ADE80]/40'
-                : msg.permissionRequest.status === 'rejected'
-                  ? 'bg-[#261619] border-[#F87171]/35'
-                  : 'bg-[#1C1B14] border-[#F59E0B]/45'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#FDE68A]">
-                <ShieldAlert className="w-3.5 h-3.5 text-[#FBBF24]" />
-                <span>ACP session/request_permission · {msg.permissionRequest.title}</span>
-              </div>
-              <span className="font-mono text-[10px] text-[#A8B5C8]">
-                {msg.permissionRequest.status === 'pending'
-                  ? 'In attesa approvazione'
-                  : msg.permissionRequest.status === 'approved'
-                    ? 'Approvato'
-                    : 'Rifiutato'}
-              </span>
-            </div>
-
-            <p className="text-[11px] text-[#C9D4E3] mb-2">
-              {msg.permissionRequest.detail}
-            </p>
-
-            {msg.permissionRequest.command && (
-              <div className="mb-2 px-2.5 py-1.5 bg-[#0A0D13] border border-[#2B3548] rounded font-mono text-[11px] text-[#4CC2FF]">
-                $ {msg.permissionRequest.command}
-              </div>
-            )}
-
-            {msg.permissionRequest.diffPreview && (
-              <pre className="mb-2 p-2 bg-[#0A0D13] border border-[#2B3548] rounded font-mono text-[10.5px] text-[#C9D4E3] overflow-x-auto whitespace-pre-wrap">
-                {msg.permissionRequest.diffPreview}
-              </pre>
-            )}
-
-            {msg.permissionRequest.status === 'pending' && (
-              <div className="flex items-center gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onRespondPermission(msg.id, msg.permissionRequest!, 'approved')
-                  }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#4ADE80] hover:bg-[#6EE7B7] text-[#0A0F0C] font-semibold rounded text-[11px] cursor-pointer"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  {msg.permissionRequest.kind === 'run-in-ssh-tab'
-                    ? `Approva ed esegui in "${msg.permissionRequest.targetTabTitle || 'SSH'}"`
-                    : 'Approva modifica locale'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onRespondPermission(msg.id, msg.permissionRequest!, 'rejected')
-                  }
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#232A38] hover:bg-[#2E384B] border border-[#3A465C] text-[#E6EDF3] rounded text-[11px] cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5 text-[#F87171]" />
-                  Rifiuta
-                </button>
-              </div>
-            )}
+        {msg.text && (
+          <div className="pl-1">
+            <MarkdownContent text={msg.text} />
           </div>
+        )}
+
+        {/* Richiesta di autorizzazione ACP (aperta se pending, ripiegata se già approvata/rifiutata) */}
+        {msg.permissionRequest && (
+          <FoldablePermissionCard
+            messageId={msg.id}
+            permission={msg.permissionRequest}
+            onRespondPermission={onRespondPermission}
+          />
         )}
       </div>
     );
@@ -498,7 +744,17 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
         ref={scrollRef}
         className="flex-1 min-h-0 overflow-y-auto px-4 py-4 space-y-3"
       >
-        {agentState.messages.map(renderMessage)}
+        {streamBlocks.map((block) =>
+          block.kind === 'activity' ? (
+            <FoldableActivityGroup
+              key={block.id}
+              messages={block.messages}
+              onRespondPermission={onRespondPermission}
+            />
+          ) : (
+            renderMessage(block.msg)
+          )
+        )}
       </div>
 
       {/* Slash Command & Model Picker + Input Composer */}

@@ -371,18 +371,53 @@ async fn handle_http_mcp_stream<S>(stream: &mut S, ctx: &McpDispatchContext) -> 
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    let mut buf = vec![0u8; 65536];
-    let n = stream.read(&mut buf).await?;
-    if n == 0 {
-        return Ok(());
+    // Leggi fino al separatore header/body (\r\n\r\n) e poi esattamente Content-Length byte
+    let mut raw_bytes = Vec::with_capacity(4096);
+    let mut tmp = [0u8; 4096];
+    let header_end = loop {
+        let n = stream.read(&mut tmp).await?;
+        if n == 0 {
+            return Ok(());
+        }
+        raw_bytes.extend_from_slice(&tmp[..n]);
+        if let Some(pos) = raw_bytes.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos;
+        }
+        if raw_bytes.len() > 64 * 1024 {
+            return Ok(());
+        }
+    };
+
+    let headers_str = String::from_utf8_lossy(&raw_bytes[..header_end]).to_string();
+    let request_line = headers_str.lines().next().unwrap_or("");
+    let http_method = request_line.split_whitespace().next().unwrap_or("POST");
+
+    let content_length: usize = headers_str
+        .lines()
+        .find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            if k.trim().eq_ignore_ascii_case("content-length") {
+                v.trim().parse::<usize>().ok()
+            } else {
+                None
+            }
+        })
+        .unwrap_or(0);
+
+    let body_start = header_end + 4;
+    while raw_bytes.len() < body_start + content_length && raw_bytes.len() < 1024 * 1024 {
+        let n = stream.read(&mut tmp).await?;
+        if n == 0 {
+            break;
+        }
+        raw_bytes.extend_from_slice(&tmp[..n]);
     }
-    let raw = String::from_utf8_lossy(&buf[..n]);
-    let mut sections = raw.splitn(2, "\r\n\r\n");
-    let headers = sections.next().unwrap_or("");
-    let body = sections.next().unwrap_or("").trim();
+
+    let body_slice = &raw_bytes[body_start..(body_start + content_length).min(raw_bytes.len())];
+    let body = String::from_utf8_lossy(body_slice).trim().to_string();
 
     let expected_header = format!("authorization: bearer {}", ctx.expected_token.to_lowercase());
-    let authorized = headers
+    let authorized = headers_str
         .lines()
         .any(|line| line.trim().to_lowercase() == expected_header);
 
@@ -392,21 +427,49 @@ where
         return Ok(());
     }
 
-    let req_json: Value = serde_json::from_str(body).unwrap_or_else(|_| json!({}));
+    // Specifica MCP Streamable HTTP: GET SSE non richiesto -> 405, DELETE chiusura sessione -> 200
+    if http_method.eq_ignore_ascii_case("GET") {
+        let resp = "HTTP/1.1 405 Method Not Allowed\r\nAllow: POST, DELETE\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        stream.write_all(resp.as_bytes()).await?;
+        return Ok(());
+    }
+    if http_method.eq_ignore_ascii_case("DELETE") {
+        let resp = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        stream.write_all(resp.as_bytes()).await?;
+        return Ok(());
+    }
+
+    let req_json: Value = serde_json::from_str(&body).unwrap_or_else(|_| json!({}));
+    let has_id = req_json.get("id").is_some() && !req_json.get("id").unwrap().is_null();
     let id = req_json.get("id").cloned().unwrap_or(Value::Null);
     let method = req_json.get("method").and_then(|m| m.as_str()).unwrap_or("");
     let perms = ctx.permissions.lock().await.clone();
 
+    // Notifiche JSON-RPC (es. notifications/initialized, notifications/cancelled) -> 202 Accepted
+    if method.starts_with("notifications/") || !has_id {
+        let resp = "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        stream.write_all(resp.as_bytes()).await?;
+        return Ok(());
+    }
+
     let response_payload = match method {
-        "initialize" => json!({
-            "jsonrpc": "2.0",
-            "id": id,
-            "result": {
-                "protocolVersion": "2025-03-26",
-                "serverInfo": { "name": "connsole-local-mcp", "version": "0.1.0" },
-                "capabilities": { "tools": {} }
-            }
-        }),
+        "initialize" => {
+            let client_ver = req_json
+                .get("params")
+                .and_then(|p| p.get("protocolVersion"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("2025-03-26");
+            json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "result": {
+                    "protocolVersion": client_ver,
+                    "serverInfo": { "name": "connsole-local-mcp", "version": "0.3.2" },
+                    "capabilities": { "tools": { "listChanged": false } }
+                }
+            })
+        }
+        "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
         "tools/list" => {
             let mut tools = Vec::new();
             if perms.list_open_tabs {
@@ -476,7 +539,7 @@ where
 
     let body_str = serde_json::to_string(&response_payload)?;
     let http_resp = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nMcp-Session-Id: connsole-local\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
         body_str.len(),
         body_str
     );

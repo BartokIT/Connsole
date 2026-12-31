@@ -1,10 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  CheckCircle2,
   Globe,
+  Monitor,
   Palette,
   Pencil,
   Plus,
   RefreshCw,
+  ShieldAlert,
   Trash2,
   Type,
   X,
@@ -15,7 +18,12 @@ import {
   TERMINAL_FONT_PRESETS,
   TERMINAL_THEME_LIST,
 } from '../data/terminalThemes';
-import { ProxyStatus } from '../lib/tauriBridge';
+import {
+  CitrixWorkspaceInfo,
+  isTauriRuntime,
+  ProxyStatus,
+  tauriBridge,
+} from '../lib/tauriBridge';
 import { ProxyAccessPanel } from './ProxyAccessPanel';
 
 interface SettingsModalProps {
@@ -29,9 +37,10 @@ interface SettingsModalProps {
   onProxyStatus: (status: ProxyStatus) => void;
   onSaveCustomTheme: (theme: CustomTerminalTheme) => void;
   onDeleteCustomTheme: (id: string) => void;
+  onNotify?: (msg: string) => void;
 }
 
-type SettingsTab = 'proxy' | 'font' | 'themes';
+type SettingsTab = 'proxy' | 'font' | 'themes' | 'citrix';
 
 const EMPTY_CUSTOM_THEME: Omit<CustomTerminalTheme, 'id'> = {
   name: '',
@@ -59,6 +68,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onProxyStatus,
   onSaveCustomTheme,
   onDeleteCustomTheme,
+  onNotify,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>('proxy');
   const [editingThemeId, setEditingThemeId] = useState<string | null>(null);
@@ -66,6 +76,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     EMPTY_CUSTOM_THEME
   );
   const [customFontInput, setCustomFontInput] = useState('');
+  const [citrixInfo, setCitrixInfo] = useState<CitrixWorkspaceInfo | null>(null);
+  const [checkingCitrix, setCheckingCitrix] = useState(false);
+  const [icaRegisterResult, setIcaRegisterResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  const refreshCitrixInfo = useCallback(() => {
+    if (!isTauriRuntime()) return;
+    setCheckingCitrix(true);
+    tauriBridge
+      .citrixDetectWorkspace()
+      .then((info) => setCitrixInfo(info))
+      .catch(() => {})
+      .finally(() => setCheckingCitrix(false));
+  }, []);
+
+  useEffect(() => {
+    if (open && activeTab === 'citrix' && !citrixInfo) {
+      refreshCitrixInfo();
+    }
+  }, [open, activeTab, citrixInfo, refreshCitrixInfo]);
 
   const matchedPreset = useMemo(
     () =>
@@ -149,6 +181,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               ['proxy', 'Proxy & Rete', Globe],
               ['font', 'Font & Terminale', Type],
               ['themes', 'Schemi Colori', Palette],
+              ['citrix', 'Citrix ICA', Monitor],
             ] as const
           ).map(([id, label, Icon]) => (
             <button
@@ -616,6 +649,124 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                 </div>
               </form>
+            </div>
+          )}
+
+          {activeTab === 'citrix' && (
+            <div className="space-y-4">
+              <div className="p-4 bg-[#11151D] border border-[#262E3D] rounded space-y-3">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold text-white">
+                      Associazione file .ica in Esplora File di Windows
+                    </div>
+                    <p className="text-[11px] text-[#8B98AD] mt-0.5 leading-relaxed">
+                      Registra Connsole nel menu <span className="font-mono text-[#E6EDF3]">&quot;Apri con&quot;</span> di
+                      Esplora File per i file <span className="font-mono text-[#E6EDF3]">.ica</span>.
+                      La registrazione avviene solo nel profilo utente corrente (
+                      <span className="font-mono">HKCU\Software\Classes</span>), senza diritti di
+                      amministratore.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isTauriRuntime()) {
+                        setIcaRegisterResult({
+                          ok: false,
+                          message: 'Disponibile solo nella build desktop Windows.',
+                        });
+                        return;
+                      }
+                      tauriBridge
+                        .registerIcaFileAssociation()
+                        .then((exePath) => {
+                          const msg = `Connsole registrata in Esplora File ("Apri con" .ica): ${exePath}`;
+                          setIcaRegisterResult({ ok: true, message: msg });
+                          onNotify?.(
+                            'Connsole registrata in Esplora File ("Apri con") per i file .ica.'
+                          );
+                        })
+                        .catch((err: unknown) => {
+                          const msg = err instanceof Error ? err.message : String(err);
+                          setIcaRegisterResult({ ok: false, message: msg });
+                          onNotify?.(`Errore registrazione .ica: ${msg}`);
+                        });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold rounded text-xs cursor-pointer"
+                  >
+                    <Monitor className="w-3.5 h-3.5" />
+                    <span>Registra in Esplora File (&quot;Apri con&quot; .ica)</span>
+                  </button>
+                </div>
+
+                {icaRegisterResult && (
+                  <div
+                    className={`flex items-start gap-2 p-2.5 rounded border text-[11px] ${
+                      icaRegisterResult.ok
+                        ? 'bg-[#10241A] border-[#22C55E]/40 text-[#86EFAC]'
+                        : 'bg-[#261619] border-[#EF4444]/40 text-[#FCA5A5]'
+                    }`}
+                  >
+                    {icaRegisterResult.ok ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    ) : (
+                      <ShieldAlert className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    )}
+                    <span className="break-all">{icaRegisterResult.message}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="p-4 bg-[#11151D] border border-[#262E3D] rounded space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-white">
+                    Stato Citrix Workspace App
+                  </span>
+                  <button
+                    type="button"
+                    onClick={refreshCitrixInfo}
+                    className="inline-flex items-center gap-1 px-2 py-1 bg-[#1C222E] hover:bg-[#252E40] border border-[#2D374B] rounded text-[11px] text-[#C9D4E3] cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${checkingCitrix ? 'animate-spin' : ''}`} />
+                    <span>Ricontrolla</span>
+                  </button>
+                </div>
+
+                {!isTauriRuntime() ? (
+                  <div className="text-[11px] text-[#8B98AD]">
+                    Rilevamento disponibile nella build desktop Windows.
+                  </div>
+                ) : citrixInfo ? (
+                  <div className="p-2.5 bg-[#0A0D12] border border-[#262E3D] rounded font-mono text-[11px] space-y-1">
+                    <div
+                      className={
+                        citrixInfo.installed ? 'text-[#4ADE80]' : 'text-[#FBBF24]'
+                      }
+                    >
+                      {citrixInfo.installed
+                        ? `Rilevato (${citrixInfo.installDir || 'OK'})`
+                        : 'Citrix Workspace App non rilevato su questo PC'}
+                    </div>
+                    {citrixInfo.wficaPath && (
+                      <div className="text-[#CBD5E1] break-all">
+                        Engine: {citrixInfo.wficaPath}
+                      </div>
+                    )}
+                    {citrixInfo.ccmSdkPath && (
+                      <div className="text-[#CBD5E1] break-all">
+                        CCM SDK: {citrixInfo.ccmSdkPath} (
+                        {citrixInfo.ccmSdkAvailable ? 'attivo' : 'non disponibile'})
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-[#8B98AD]">Controllo in corso…</div>
+                )}
+              </div>
             </div>
           )}
         </div>

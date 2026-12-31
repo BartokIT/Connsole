@@ -226,6 +226,7 @@ export interface AiAgentTabState {
 export interface CitrixIcaTabState {
   citrixSessionId?: string;
   fileName?: string;
+  pendingIcaContent?: string;
   title?: string;
   address?: string;
   application?: string;

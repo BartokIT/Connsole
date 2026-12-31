@@ -39,13 +39,7 @@ import {
   DEFAULT_AI_AGENTS,
   INITIAL_LOCAL_MCP_STATE,
 } from './data/aiAgentsData';
-import {
-  INITIAL_FOLDERS,
-  INITIAL_HOST_FS,
-  INITIAL_MACROS,
-  INITIAL_SESSIONS,
-  INITIAL_TUNNELS,
-} from './data/initialData';
+import { INITIAL_HOST_FS } from './data/initialData';
 import {
   DEFAULT_APP_SETTINGS,
   resolveTerminalTheme,
@@ -110,6 +104,7 @@ const STORAGE_KEYS = {
   mcp: 'connsole_mcp_v1',
   settings: 'connsole_settings_v1',
   customThemes: 'connsole_custom_themes_v1',
+  sftpLocalDir: 'connsole_sftp_local_dir_v1',
 };
 
 const CMD_INSTALLER_SESSION: SessionProfile = {
@@ -231,16 +226,16 @@ export default function App() {
     useState<BlueprintSectionId>('architecture');
 
   const [folders, setFolders] = useState<SessionFolder[]>(() =>
-    loadStored(STORAGE_KEYS.folders, INITIAL_FOLDERS)
+    loadStored<SessionFolder[]>(STORAGE_KEYS.folders, [])
   );
   const [sessions, setSessions] = useState<SessionProfile[]>(() =>
-    loadStored(STORAGE_KEYS.sessions, INITIAL_SESSIONS)
+    loadStored<SessionProfile[]>(STORAGE_KEYS.sessions, [])
   );
   const [tunnels, setTunnels] = useState<SshTunnel[]>(() =>
-    loadStored(STORAGE_KEYS.tunnels, INITIAL_TUNNELS)
+    loadStored<SshTunnel[]>(STORAGE_KEYS.tunnels, [])
   );
   const [macros, setMacros] = useState<MacroItem[]>(() =>
-    loadStored(STORAGE_KEYS.macros, INITIAL_MACROS)
+    loadStored<MacroItem[]>(STORAGE_KEYS.macros, [])
   );
   const [envProfile, setEnvProfile] = useState<EnvironmentProfile>(() =>
     loadStored(STORAGE_KEYS.env, {
@@ -267,48 +262,14 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('sessions');
   const [sftpPath, setSftpPath] = useState('/home/deploy');
+  const [sftpLocalDir, setSftpLocalDir] = useState<string>(() =>
+    loadStored<string>(STORAGE_KEYS.sftpLocalDir, 'C:\\Users\\Public\\Downloads')
+  );
   const [transferJobs, setTransferJobs] = useState<TransferJob[]>([]);
 
-  // Workspace tabs & split panes
-  const [tabs, setTabs] = useState<WorkspaceTab[]>(() => {
-    const bootFolders = loadStored(STORAGE_KEYS.folders, INITIAL_FOLDERS);
-    const bootTunnels = loadStored(STORAGE_KEYS.tunnels, INITIAL_TUNNELS);
-    const makeBootPane = (sess: SessionProfile) => {
-      const resolved = resolveSessionSettings(sess, bootFolders);
-      const tun = resolved.autoTunnelId
-        ? bootTunnels.find((t) => t.id === resolved.autoTunnelId) || null
-        : null;
-      return createPaneFromSession(
-        sess,
-        tun,
-        tun ? formatSourceLabel(resolved.autoTunnelSource) : undefined
-      );
-    };
-
-    const firstSess = INITIAL_SESSIONS[0];
-    const secondSess = INITIAL_SESSIONS[2];
-    const pane1 = makeBootPane(firstSess);
-    const pane2 = makeBootPane(secondSess);
-    const pane3 = makeBootPane(INITIAL_SESSIONS[3]);
-    const initial: WorkspaceTab[] = [
-      {
-        tabId: 'tab-initial-1',
-        title: `${firstSess.name} + ${secondSess.name}`,
-        layout: 'split-vertical',
-        panes: [pane1, pane2],
-        activePaneId: pane1.paneId,
-      },
-      {
-        tabId: 'tab-initial-2',
-        title: INITIAL_SESSIONS[3].name,
-        layout: 'single',
-        panes: [pane3],
-        activePaneId: pane3.paneId,
-      },
-    ];
-    return initial;
-  });
-  const [activeTabId, setActiveTabId] = useState<string>('tab-initial-1');
+  // Workspace tabs & split panes (parte vuoto all'avvio)
+  const [tabs, setTabs] = useState<WorkspaceTab[]>([]);
+  const [activeTabId, setActiveTabId] = useState<string>('');
 
   // Multi-Exec & Macro Recorder
   const [multiExecEnabled, setMultiExecEnabled] = useState(false);
@@ -468,6 +429,56 @@ export default function App() {
       })
       .catch(() => {});
 
+    // Ascolta file .ica inoltrati da una seconda istanza o aperti all'avvio (doppio click / "Apri con Connsole")
+    let unlistenIca: (() => void) | null = null;
+    const openIncomingIca = (fileName: string, icaContent: string) => {
+      const tabId = makeId('tab-citrix');
+      const title = fileName.replace(/\.ica$/i, '') || 'Citrix ICA';
+      const newTab: WorkspaceTab = {
+        tabId,
+        title,
+        kind: 'citrix-ica',
+        layout: 'single',
+        panes: [],
+        activePaneId: '',
+        citrixState: {
+          fileName,
+          pendingIcaContent: icaContent,
+          embedInTab: true,
+        },
+      };
+      setTabs((prev) => [...prev, newTab]);
+      setActiveTabId(tabId);
+      setTopView('prototype');
+    };
+
+    tauriBridge
+      .takePendingIcaFiles()
+      .then((files) => {
+        if (cancelled || !Array.isArray(files)) return;
+        for (const f of files) {
+          openIncomingIca(f.fileName, f.icaContent);
+        }
+      })
+      .catch(() => {});
+
+    listen<{ fileName: string; icaContent: string }>('open-ica-file', (event) => {
+      if (!cancelled && event.payload?.icaContent) {
+        openIncomingIca(
+          event.payload.fileName || 'session.ica',
+          event.payload.icaContent
+        );
+      }
+    })
+      .then((unlisten) => {
+        if (cancelled) {
+          unlisten();
+        } else {
+          unlistenIca = unlisten;
+        }
+      })
+      .catch(() => {});
+
     // Ascolta proposte comandi MCP (richiedono sempre approvazione esplicita UI)
     let unlistenProposal: (() => void) | null = null;
     listen<{ proposalId: string; ptyId: string; command: string; reason: string }>(
@@ -508,6 +519,7 @@ export default function App() {
     return () => {
       cancelled = true;
       if (unlistenProposal) unlistenProposal();
+      if (unlistenIca) unlistenIca();
     };
   }, [notify]);
 
@@ -558,6 +570,27 @@ export default function App() {
       // Ignore storage quota errors
     }
   }, [customThemes]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEYS.sftpLocalDir, JSON.stringify(sftpLocalDir));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [sftpLocalDir]);
+
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    const saved = localStorage.getItem(STORAGE_KEYS.sftpLocalDir);
+    if (!saved || saved === '""') {
+      tauriBridge
+        .getDefaultDownloadsDir()
+        .then((dir) => {
+          if (dir) setSftpLocalDir(dir);
+        })
+        .catch(() => {});
+    }
+  }, []);
 
   const {
     proxyMode,
@@ -1329,21 +1362,37 @@ export default function App() {
   );
 
   const handleOpenCitrixTab = () => {
-    const tabId = makeId('tab-citrix');
-    const newTab: WorkspaceTab = {
-      tabId,
-      title: 'Citrix ICA',
-      kind: 'citrix-ica',
-      layout: 'single',
-      panes: [],
-      activePaneId: '',
-      citrixState: {
-        embedInTab: true,
-      },
-    };
-    setTabs((prev) => [...prev, newTab]);
-    setActiveTabId(tabId);
-    setTopView('prototype');
+    if (!isTauriRuntime()) {
+      notify('L\'apertura di file Citrix .ica è disponibile nel runtime desktop Windows.');
+      return;
+    }
+    tauriBridge
+      .pickIcaFile()
+      .then((picked) => {
+        if (!picked) return;
+        const tabId = makeId('tab-citrix');
+        const title = picked.fileName.replace(/\.ica$/i, '') || 'Citrix ICA';
+        const newTab: WorkspaceTab = {
+          tabId,
+          title,
+          kind: 'citrix-ica',
+          layout: 'single',
+          panes: [],
+          activePaneId: '',
+          citrixState: {
+            fileName: picked.fileName,
+            pendingIcaContent: picked.icaContent,
+            embedInTab: true,
+          },
+        };
+        setTabs((prev) => [...prev, newTab]);
+        setActiveTabId(tabId);
+        setTopView('prototype');
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        notify(`Errore selezione file .ica: ${msg}`);
+      });
   };
 
   const handleInstallCitrixWorkspace = () => {
@@ -2142,20 +2191,12 @@ export default function App() {
   };
 
   const requestDeleteSession = (id: string) => {
-    if (sessions.length <= 1) {
-      notify('Deve rimanere almeno una sessione salvata.');
-      return;
-    }
     const target = sessions.find((s) => s.id === id);
     if (!target) return;
     setPendingDelete({ kind: 'session', id, name: target.name });
   };
 
   const handleDeleteSession = (id: string) => {
-    if (sessions.length <= 1) {
-      notify('Deve rimanere almeno una sessione salvata.');
-      return;
-    }
     setSessions((prev) => prev.filter((s) => s.id !== id));
     notify('Profilo sessione eliminato.');
   };
@@ -2439,6 +2480,57 @@ export default function App() {
     dirPath: string,
     name: string
   ) => {
+    if (isTauriRuntime() && activeSshPtyId) {
+      tauriBridge
+        .pickLocalFile(sftpLocalDir || undefined)
+        .then((localPath) => {
+          if (!localPath) return;
+          const fileName = localPath.split(/[\\/]/).pop() || 'upload.bin';
+          const remotePath = dirPath === '/' ? `/${fileName}` : `${dirPath}/${fileName}`;
+          const jobId = makeId('xfer');
+          setTransferJobs((prev) => [
+            {
+              id: jobId,
+              fileName,
+              direction: 'upload',
+              targetLabel: remotePath,
+              sizeKb: 0,
+              progress: 0,
+              status: 'running',
+            },
+            ...prev,
+          ]);
+          return tauriBridge
+            .sftpUploadFile(activeSshPtyId, localPath, remotePath, (prog) => {
+              setTransferJobs((prev) =>
+                prev.map((j) =>
+                  j.id === jobId
+                    ? {
+                        ...j,
+                        sizeKb: Math.max(0.1, (prog.totalBytes || prog.transferredBytes) / 1024),
+                        progress: prog.percent,
+                        status: prog.done ? 'completed' : 'running',
+                      }
+                    : j
+                )
+              );
+            })
+            .then(() => {
+              setSftpRefreshTick((v) => v + 1);
+              notify(`Upload SFTP completato: ${remotePath}`);
+            })
+            .catch((err: unknown) => {
+              const msg = err instanceof Error ? err.message : String(err);
+              setTransferJobs((prev) => prev.filter((j) => j.id !== jobId));
+              notify(`Errore upload SFTP: ${msg}`);
+            });
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : String(err);
+          notify(`Errore selezione file locale: ${msg}`);
+        });
+      return;
+    }
     const root = hostFsMap[sessionId];
     if (!root) return;
     const res = mutateFileSystem(root, dirPath, (dir) => {
@@ -2499,10 +2591,12 @@ export default function App() {
       return;
     }
     const remotePath = sftpPath === '/' ? `/${fileName}` : `${sftpPath}/${fileName}`;
+    const trimmedLocal = sftpLocalDir.trim().replace(/[\\/]+$/, '');
     const targetDir =
-      envProfile.citrixRdshMode && envProfile.sftpTransferTarget === 'citrix-client-drive'
+      trimmedLocal ||
+      (envProfile.citrixRdshMode && envProfile.sftpTransferTarget === 'citrix-client-drive'
         ? '\\\\Client\\C$\\Downloads'
-        : 'C:\\Users\\Public\\Downloads';
+        : 'C:\\Users\\Public\\Downloads');
     const localPath = `${targetDir}\\${fileName}`;
     const jobId = makeId('xfer');
     setTransferJobs((prev) => [
@@ -2721,6 +2815,17 @@ export default function App() {
               liveSftpChildren={liveSftpChildren}
               sftpLoadState={sftpLoadState}
               sftpPath={sftpPath}
+              sftpLocalDir={sftpLocalDir}
+              onChangeSftpLocalDir={setSftpLocalDir}
+              onBrowseSftpLocalDir={() => {
+                if (!isTauriRuntime()) return;
+                tauriBridge
+                  .pickLocalFolder(sftpLocalDir || undefined)
+                  .then((chosen) => {
+                    if (chosen) setSftpLocalDir(chosen);
+                  })
+                  .catch(() => {});
+              }}
               onChangeSftpPath={handleChangeSftpPath}
               onOpenSftpFile={handleOpenSftpFile}
               onCreateSftpFolder={handleCreateSftpFolder}
@@ -2822,9 +2927,60 @@ export default function App() {
                         authTokenPreview: status.authTokenPreview || prev.authTokenPreview,
                         permissions: status.permissions,
                       }));
+
+                      // Collega/scollega subito il server MCP a tutte le sessioni agente AI già aperte
+                      const openAgentTabs = tabs.filter(
+                        (t) => t.kind === 'ai-agent' && t.agentState
+                      );
+                      if (openAgentTabs.length > 0) {
+                        const now = new Date().toLocaleTimeString('it-IT', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        });
+                        setTabs((prev) =>
+                          prev.map((t) =>
+                            t.kind === 'ai-agent' && t.agentState
+                              ? {
+                                  ...t,
+                                  agentState: {
+                                    ...t.agentState,
+                                    mcpConnected: status.enabled,
+                                    messages: [
+                                      ...t.agentState.messages,
+                                      {
+                                        id: makeId('ai-mcp'),
+                                        role: 'system',
+                                        timestamp: now,
+                                        text: status.enabled
+                                          ? `Bridge MCP Connsole collegato (${status.endpoint}) · sessione ACP riconnessa con i tool MCP.`
+                                          : 'Bridge MCP Connsole scollegato · sessione ACP aggiornata.',
+                                      },
+                                    ],
+                                  },
+                                }
+                              : t
+                          )
+                        );
+                        for (const agentTab of openAgentTabs) {
+                          if (agentTab.agentState) {
+                            startNativeAcpSession(
+                              agentTab.tabId,
+                              agentTab.agentState.agentId,
+                              agentTab.agentState.hostCwd
+                            );
+                          }
+                        }
+                      }
+
                       notify(
                         status.enabled
-                          ? `Server MCP locale avviato (${status.endpoint}).`
+                          ? `Server MCP locale avviato (${status.endpoint})${
+                              openAgentTabs.length > 0
+                                ? ` e collegato a ${openAgentTabs.length} session${
+                                    openAgentTabs.length === 1 ? 'e' : 'i'
+                                  } AI.`
+                                : '.'
+                            }`
                           : 'Server MCP locale arrestato.'
                       );
                     })
@@ -2836,6 +2992,13 @@ export default function App() {
                 }
                 setLocalMcp((prev) => {
                   const next = !prev.enabled;
+                  setTabs((prevTabs) =>
+                    prevTabs.map((t) =>
+                      t.kind === 'ai-agent' && t.agentState
+                        ? { ...t, agentState: { ...t.agentState, mcpConnected: next } }
+                        : t
+                    )
+                  );
                   notify(
                     next
                       ? `Server MCP locale avviato su 127.0.0.1:${prev.port}.`
@@ -3638,6 +3801,7 @@ export default function App() {
           setCustomThemes((prev) => prev.filter((t) => t.id !== id));
           notify('Schema colori personalizzato eliminato.');
         }}
+        onNotify={notify}
       />
 
       <SftpEditorModal

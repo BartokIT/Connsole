@@ -141,48 +141,77 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
     onNotify,
   ]);
 
-  const launchIcaFile = async (file: File) => {
-    if (!isTauriRuntime()) {
-      onNotify('L\'avvio di file Citrix .ica è disponibile nel runtime desktop Windows.');
-      return;
-    }
-    setLaunching(true);
-    try {
-      const text = await file.text();
+  const autoLaunchedRef = useRef(false);
+
+  const launchIcaContent = useCallback(
+    async (fileName: string, text: string) => {
+      if (!isTauriRuntime()) {
+        onNotify('L\'avvio di file Citrix .ica è disponibile nel runtime desktop Windows.');
+        return;
+      }
       if (!text.trim()) {
         onNotify('Il file .ica selezionato è vuoto.');
         return;
       }
-      if (citrixState.citrixSessionId) {
-        await tauriBridge.citrixCloseSession(citrixState.citrixSessionId, false).catch(() => {});
+      setLaunching(true);
+      try {
+        if (citrixState.citrixSessionId) {
+          await tauriBridge.citrixCloseSession(citrixState.citrixSessionId, false).catch(() => {});
+        }
+        const bounds = computeBounds();
+        const info = await tauriBridge.citrixOpenIca({
+          fileName,
+          icaContent: text,
+          embedInTab: citrixState.embedInTab,
+          bounds,
+        });
+        onUpdateState(
+          {
+            citrixSessionId: info.id,
+            fileName,
+            pendingIcaContent: undefined,
+            title: info.title,
+            address: info.address,
+            application: info.application,
+            embeddedReady: info.embeddedReady,
+            ccmSdkUsed: info.ccmSdkUsed,
+            status: info.status,
+          },
+          info.title,
+        );
+        onNotify(`Sessione Citrix '${info.title}' avviata (${info.address}).`);
+      } catch (err: unknown) {
+        onUpdateState({ pendingIcaContent: undefined });
+        const msg = err instanceof Error ? err.message : String(err);
+        onNotify(`Errore apertura file .ica: ${msg}`);
+      } finally {
+        setLaunching(false);
       }
-      const bounds = computeBounds();
-      const info = await tauriBridge.citrixOpenIca({
-        fileName: file.name,
-        icaContent: text,
-        embedInTab: citrixState.embedInTab,
-        bounds,
-      });
-      onUpdateState(
-        {
-          citrixSessionId: info.id,
-          fileName: file.name,
-          title: info.title,
-          address: info.address,
-          application: info.application,
-          embeddedReady: info.embeddedReady,
-          ccmSdkUsed: info.ccmSdkUsed,
-          status: info.status,
-        },
-        info.title,
-      );
-      onNotify(`Sessione Citrix '${info.title}' avviata (${info.address}).`);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : String(err);
-      onNotify(`Errore apertura file .ica: ${msg}`);
-    } finally {
-      setLaunching(false);
+    },
+    [citrixState.citrixSessionId, citrixState.embedInTab, computeBounds, onNotify, onUpdateState]
+  );
+
+  // Auto-avvio quando il tab viene aperto da un file .ica passato via argomento CLI / doppio click
+  useEffect(() => {
+    if (
+      autoLaunchedRef.current ||
+      !citrixState.pendingIcaContent ||
+      citrixState.citrixSessionId
+    ) {
+      return;
     }
+    autoLaunchedRef.current = true;
+    const fileName = citrixState.fileName || 'session.ica';
+    const content = citrixState.pendingIcaContent;
+    const raf = window.requestAnimationFrame(() => {
+      void launchIcaContent(fileName, content);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [citrixState.pendingIcaContent, citrixState.fileName, citrixState.citrixSessionId, launchIcaContent]);
+
+  const launchIcaFile = async (file: File) => {
+    const text = await file.text();
+    await launchIcaContent(file.name, text);
   };
 
   const handleCloseSession = async (logoff: boolean) => {

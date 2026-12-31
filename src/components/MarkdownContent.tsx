@@ -109,6 +109,30 @@ const CodeBlock: React.FC<{ lang: string; code: string }> = ({ lang, code }) => 
   );
 };
 
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim();
+  const inner = trimmed.replace(/^\|/, '').replace(/\|$/, '');
+  return inner.split('|').map((cell) => cell.trim());
+}
+
+function isTableSeparatorLine(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes('|') || !trimmed.includes('-')) return false;
+  const cells = splitTableRow(trimmed);
+  if (cells.length === 0) return false;
+  return cells.every((c) => /^:?-{2,}:?$/.test(c));
+}
+
+function parseTableAlignments(line: string): Array<'left' | 'center' | 'right'> {
+  return splitTableRow(line).map((cell) => {
+    const starts = cell.startsWith(':');
+    const ends = cell.endsWith(':');
+    if (starts && ends) return 'center';
+    if (ends) return 'right';
+    return 'left';
+  });
+}
+
 export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
   if (!text) return null;
 
@@ -163,13 +187,78 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
       listItems = null;
     };
 
-    lines.forEach((rawLine, lineIdx) => {
-      const line = rawLine;
+    for (let lineIdx = 0; lineIdx < lines.length; lineIdx += 1) {
+      const line = lines[lineIdx];
       const trimmed = line.trim();
 
       if (!trimmed) {
         flushList(`empty-${lineIdx}`);
-        return;
+        continue;
+      }
+
+      // GFM Markdown Table: header row + separator row (| --- | :---: | ---: |) + body rows
+      if (
+        trimmed.includes('|') &&
+        lineIdx + 1 < lines.length &&
+        isTableSeparatorLine(lines[lineIdx + 1])
+      ) {
+        flushList(`tbl-${lineIdx}`);
+        const headers = splitTableRow(line);
+        const alignments = parseTableAlignments(lines[lineIdx + 1]);
+        const bodyRows: string[][] = [];
+        let cursor = lineIdx + 2;
+        while (cursor < lines.length) {
+          const rowTrimmed = lines[cursor].trim();
+          if (!rowTrimmed || !rowTrimmed.includes('|')) break;
+          bodyRows.push(splitTableRow(lines[cursor]));
+          cursor += 1;
+        }
+        const alignClass = (idx: number) => {
+          const a = alignments[idx] || 'left';
+          if (a === 'center') return 'text-center';
+          if (a === 'right') return 'text-right';
+          return 'text-left';
+        };
+        elements.push(
+          <div
+            key={`tbl-${segIdx}-${lineIdx}`}
+            className="my-2 overflow-x-auto rounded border border-[#243046] bg-[#0A0E16]"
+          >
+            <table className="w-full border-collapse text-[11.5px]">
+              <thead>
+                <tr className="bg-[#121826] border-b border-[#243046]">
+                  {headers.map((cell, ci) => (
+                    <th
+                      key={`th-${ci}`}
+                      className={`px-3 py-1.5 font-semibold text-[#E6EDF3] ${alignClass(ci)}`}
+                    >
+                      {renderInline(cell, `th-${segIdx}-${lineIdx}-${ci}`)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {bodyRows.map((row, ri) => (
+                  <tr
+                    key={`tr-${ri}`}
+                    className="border-b border-[#1A2233] last:border-b-0 odd:bg-[#0A0E16] even:bg-[#0E131E]"
+                  >
+                    {headers.map((_, ci) => (
+                      <td
+                        key={`td-${ri}-${ci}`}
+                        className={`px-3 py-1.5 text-[#CBD5E1] align-top ${alignClass(ci)}`}
+                      >
+                        {renderInline(row[ci] ?? '', `td-${segIdx}-${lineIdx}-${ri}-${ci}`)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+        lineIdx = cursor - 1;
+        continue;
       }
 
       const ulMatch = trimmed.match(/^[-*]\s+(.+)$/);
@@ -181,7 +270,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
             {renderInline(ulMatch[1], `li-${segIdx}-${lineIdx}`)}
           </li>
         );
-        return;
+        continue;
       }
 
       const olMatch = trimmed.match(/^\d+\.\s+(.+)$/);
@@ -193,7 +282,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
             {renderInline(olMatch[1], `oli-${segIdx}-${lineIdx}`)}
           </li>
         );
-        return;
+        continue;
       }
 
       flushList(`line-${lineIdx}`);
@@ -202,7 +291,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
         elements.push(
           <hr key={`hr-${segIdx}-${lineIdx}`} className="my-2 border-[#263044]" />
         );
-        return;
+        continue;
       }
 
       const h3 = trimmed.match(/^###\s+(.+)$/);
@@ -215,7 +304,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
             {renderInline(h3[1], `h3-${segIdx}-${lineIdx}`)}
           </h4>
         );
-        return;
+        continue;
       }
 
       const h2 = trimmed.match(/^##\s+(.+)$/);
@@ -228,7 +317,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
             {renderInline(h2[1], `h2-${segIdx}-${lineIdx}`)}
           </h3>
         );
-        return;
+        continue;
       }
 
       const h1 = trimmed.match(/^#\s+(.+)$/);
@@ -241,7 +330,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
             {renderInline(h1[1], `h1-${segIdx}-${lineIdx}`)}
           </h2>
         );
-        return;
+        continue;
       }
 
       const bq = trimmed.match(/^>\s?(.*)$/);
@@ -254,7 +343,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
             {renderInline(bq[1], `bq-${segIdx}-${lineIdx}`)}
           </blockquote>
         );
-        return;
+        continue;
       }
 
       elements.push(
@@ -262,7 +351,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
           {renderInline(line, `p-${segIdx}-${lineIdx}`)}
         </p>
       );
-    });
+    }
 
     flushList('end');
     return elements;

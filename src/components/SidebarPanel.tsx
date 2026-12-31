@@ -9,6 +9,7 @@ import {
   Columns2,
   Copy,
   Download,
+  FolderOpen,
   FolderPlus,
   Link2,
   LoaderCircle,
@@ -64,6 +65,9 @@ interface SidebarPanelProps {
   liveSftpChildren?: VirtualFileNode[] | null;
   sftpLoadState: SftpLoadState;
   sftpPath: string;
+  sftpLocalDir: string;
+  onChangeSftpLocalDir: (dir: string) => void;
+  onBrowseSftpLocalDir: () => void;
   onChangeSftpPath: (newPath: string, syncTerminal: boolean) => void;
   onOpenSftpFile: (sessionId: string, fullPath: string, node: VirtualFileNode) => void;
   onCreateSftpFolder: (sessionId: string, dirPath: string, name: string) => void;
@@ -124,6 +128,9 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
   liveSftpChildren,
   sftpLoadState,
   sftpPath,
+  sftpLocalDir,
+  onChangeSftpLocalDir,
+  onBrowseSftpLocalDir,
   onChangeSftpPath,
   onOpenSftpFile,
   onCreateSftpFolder,
@@ -616,17 +623,35 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
 
           <div className="flex-1 overflow-y-auto px-1.5 py-1.5 space-y-px">
             {!hasAnyVisibleTreeItems ? (
-              <div className="p-4 text-center space-y-2">
-                <p className="text-xs text-[#8B98AD]">
-                  Nessuna cartella o sessione corrisponde alla ricerca.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setSessionSearch('')}
-                  className="text-xs text-[#4CC2FF] hover:underline cursor-pointer"
-                >
-                  Ripristina filtro
-                </button>
+              <div className="p-4 text-center space-y-2.5">
+                {sessionSearch.trim() ? (
+                  <>
+                    <p className="text-xs text-[#8B98AD]">
+                      Nessuna cartella o sessione corrisponde alla ricerca.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setSessionSearch('')}
+                      className="text-xs text-[#4CC2FF] hover:underline cursor-pointer"
+                    >
+                      Ripristina filtro
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs text-[#8B98AD]">
+                      Nessuna sessione salvata.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => onOpenNewSessionModal(null)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] text-xs font-semibold rounded cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Nuova sessione</span>
+                    </button>
+                  </>
+                )}
               </div>
             ) : (
               renderFolderBranch(null, 0)
@@ -690,22 +715,52 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                   </div>
                 </div>
 
-                {/* Clickable Breadcrumb Path */}
-                <div className="flex flex-wrap items-center gap-0.5 text-[10.5px] font-mono text-[#8B98AD] bg-[#0D1016] border border-[#262E3D] rounded-xs px-1.5 py-0.5">
-                  {sftpBreadcrumbs.map((c, idx) => (
-                    <React.Fragment key={c.path}>
-                      {idx > 1 && <span className="text-[#4B586E]">/</span>}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onChangeSftpPath(c.path, envProfile.followTerminalFolder)
-                        }
-                        className="hover:text-[#4CC2FF] cursor-pointer"
-                      >
-                        {c.label}
-                      </button>
-                    </React.Fragment>
-                  ))}
+                {/* Clickable Remote Breadcrumb Path */}
+                <div className="space-y-1">
+                  <div className="text-[10px] font-medium text-[#7D8A9E] px-0.5">
+                    Percorso remoto
+                  </div>
+                  <div className="flex flex-wrap items-center gap-0.5 text-[10.5px] font-mono text-[#8B98AD] bg-[#0D1016] border border-[#262E3D] rounded-xs px-1.5 py-0.5">
+                    {sftpBreadcrumbs.map((c, idx) => (
+                      <React.Fragment key={c.path}>
+                        {idx > 1 && <span className="text-[#4B586E]">/</span>}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onChangeSftpPath(c.path, envProfile.followTerminalFolder)
+                          }
+                          className="hover:text-[#4CC2FF] cursor-pointer"
+                        >
+                          {c.label}
+                        </button>
+                      </React.Fragment>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Local Host Folder for SFTP Download / Upload */}
+                <div className="space-y-1">
+                  <div className="text-[10px] font-medium text-[#7D8A9E] px-0.5">
+                    Cartella locale (Download / Upload)
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      value={sftpLocalDir}
+                      onChange={(e) => onChangeSftpLocalDir(e.target.value)}
+                      placeholder="C:\Users\...\Downloads"
+                      title={sftpLocalDir}
+                      className="flex-1 min-w-0 bg-[#0D1016] border border-[#262E3D] focus:border-[#4CC2FF] rounded-xs px-1.5 py-1 text-[10.5px] font-mono text-[#E6EDF3] placeholder-[#64748B] outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={onBrowseSftpLocalDir}
+                      title="Scegli cartella locale sul PC"
+                      className="p-1 bg-[#1C222E] hover:bg-[#252E40] border border-[#262E3D] rounded-xs text-[#4CC2FF] cursor-pointer shrink-0"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
                 {/* Compact Follow Terminal Folder (OSC 7) Toggle */}

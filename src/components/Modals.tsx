@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Save, X } from 'lucide-react';
+import { FolderOpen, Save, X } from 'lucide-react';
+import { isTauriRuntime, tauriBridge } from '../lib/tauriBridge';
 import {
   AuthMethod,
   CustomTerminalTheme,
@@ -61,7 +62,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
   const [host, setHost] = useState('');
   const [port, setPort] = useState(22);
   const [username, setUsername] = useState('deploy');
-  const [authMethod, setAuthMethod] = useState<AuthMethod>('ssh-key');
+  const [authMethod, setAuthMethod] = useState<AuthMethod>('password-prompt');
   const [keyPath, setKeyPath] = useState('~/.ssh/id_ed25519');
   const [vaultSecret, setVaultSecret] = useState('');
   const [defaultPath, setDefaultPath] = useState('/home/deploy');
@@ -120,7 +121,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
       setHost('10.42.20.15');
       setPort(22);
       setUsername('deploy');
-      setAuthMethod('ssh-key');
+      setAuthMethod('password-prompt');
       setKeyPath('~/.ssh/id_ed25519');
       setVaultSecret('');
       setDefaultPath('');
@@ -271,8 +272,8 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                 onChange={(e) => setAuthMethod(e.target.value as AuthMethod)}
                 className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
               >
-                <option value="ssh-key">Chiave privata Ed25519 / RSA</option>
                 <option value="password-prompt">Senza password salvata (chiedi al terminale)</option>
+                <option value="ssh-key">Chiave privata Ed25519 / RSA</option>
                 <option value="credential-manager">Windows Credential Manager (DPAPI)</option>
                 <option value="portable-vault">Vault Portabile Cifrato (Citrix/FSLogix)</option>
                 <option value="agent">OpenSSH Agent / Pageant</option>
@@ -299,12 +300,33 @@ export const SessionModal: React.FC<SessionModalProps> = ({
             {authMethod === 'ssh-key' && (
               <label className="space-y-1.5">
                 <span className="text-[#9AA7BC] font-medium">Percorso chiave SSH</span>
-                <input
-                  type="text"
-                  value={keyPath}
-                  onChange={(e) => setKeyPath(e.target.value)}
-                  className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] font-mono"
-                />
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={keyPath}
+                    onChange={(e) => setKeyPath(e.target.value)}
+                    className="flex-1 min-w-0 px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] font-mono"
+                  />
+                  <button
+                    type="button"
+                    title="Sfoglia file system per scegliere la chiave privata SSH"
+                    onClick={() => {
+                      if (!isTauriRuntime()) return;
+                      tauriBridge
+                        .pickSshKeyFile(keyPath || undefined)
+                        .then((chosen) => {
+                          if (chosen) {
+                            setKeyPath(chosen);
+                          }
+                        })
+                        .catch(() => {});
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-2 bg-[#1C222E] hover:bg-[#262F40] border border-[#2D374B] text-[#E6EDF3] rounded cursor-pointer shrink-0"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5 text-[#4CC2FF]" />
+                    <span>Sfoglia</span>
+                  </button>
+                </div>
               </label>
             )}
             {protocol === 'ssh' &&

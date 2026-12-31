@@ -131,6 +131,19 @@ impl AcpManager {
         // Espone il server MCP locale di Connsole al processo figlio se abilitato dall'utente
         if let Some(ref url) = req.mcp_url {
             cmd.env("CONNSOLE_MCP_URL", url);
+            // Assicura che 127.0.0.1 non passi mai attraverso un eventuale proxy aziendale
+            let cur_no_proxy = env::var("NO_PROXY")
+                .or_else(|_| env::var("no_proxy"))
+                .unwrap_or_default();
+            let merged_no_proxy = if cur_no_proxy.trim().is_empty() {
+                "127.0.0.1,localhost".to_string()
+            } else if !cur_no_proxy.contains("127.0.0.1") {
+                format!("{},127.0.0.1,localhost", cur_no_proxy)
+            } else {
+                cur_no_proxy
+            };
+            cmd.env("NO_PROXY", &merged_no_proxy);
+            cmd.env("no_proxy", &merged_no_proxy);
         }
         if let Some(ref token) = req.mcp_token {
             cmd.env("CONNSOLE_MCP_TOKEN", token);

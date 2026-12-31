@@ -235,6 +235,11 @@ export interface CitrixBounds {
   height: number;
 }
 
+export interface PendingIcaFile {
+  fileName: string;
+  icaContent: string;
+}
+
 export interface CitrixOpenRequest {
   fileName: string;
   icaContent: string;
@@ -557,5 +562,39 @@ export const tauriBridge = {
   /** false: logoff non possibile, sessione solo disconnessa */
   citrixCloseSession(sessionId: string, logoff: boolean): Promise<boolean> {
     return invokeTauri<boolean>('citrix_close_session', { sessionId, logoff });
+  },
+
+  pickSshKeyFile(initialPath?: string): Promise<string | null> {
+    return invokeTauri<string | null>('pick_ssh_key_file', {
+      initialPath: initialPath ?? null,
+    });
+  },
+
+  getDefaultDownloadsDir(): Promise<string> {
+    return invokeTauri<string>('get_default_downloads_dir');
+  },
+
+  pickLocalFile(initialDir?: string): Promise<string | null> {
+    return invokeTauri<string | null>('pick_local_file', {
+      initialDir: initialDir ?? null,
+    });
+  },
+
+  pickLocalFolder(initialDir?: string): Promise<string | null> {
+    return invokeTauri<string | null>('pick_local_folder', {
+      initialDir: initialDir ?? null,
+    });
+  },
+
+  takePendingIcaFiles(): Promise<PendingIcaFile[]> {
+    return invokeTauri<PendingIcaFile[]>('take_pending_ica_files');
+  },
+
+  registerIcaFileAssociation(): Promise<string> {
+    return invokeTauri<string>('register_ica_file_association');
+  },
+
+  pickIcaFile(): Promise<PendingIcaFile | null> {
+    return invokeTauri<PendingIcaFile | null>('pick_ica_file');
   },
 };
