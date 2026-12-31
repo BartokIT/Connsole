@@ -36,7 +36,7 @@ export function HostKeyDialog({
   const isNew = question.kind === 'new';
   const Icon = isNew ? ShieldQuestion : AlertTriangle;
   const server = (
-    <span className="font-mono font-semibold text-white">
+    <span className="font-mono font-semibold text-strong">
       {question.host}:{question.port}
     </span>
   );
@@ -46,54 +46,54 @@ export function HostKeyDialog({
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
     >
-      <div className="w-full max-w-lg bg-[#151922] border border-[#F59E0B]/60 rounded-lg shadow-2xl overflow-hidden text-xs text-[#E6EDF3]">
-        <div className="flex items-center gap-2.5 px-5 py-3.5 bg-[#211A10] border-b border-[#F59E0B]/35">
-          <Icon className="w-4 h-4 text-[#FBBF24] shrink-0" />
-          <h3 className="text-sm font-semibold text-[#FDE68A]">
+      <div className="w-full max-w-lg bg-surface border border-warning/60 rounded-lg shadow-2xl overflow-hidden text-xs text-strong">
+        <div className="flex items-center gap-2.5 px-5 py-3.5 bg-warning-soft border-b border-warning/35">
+          <Icon className="w-4 h-4 text-warning shrink-0" />
+          <h3 className="text-sm font-semibold text-warning">
             {isNew ? 'Server SSH sconosciuto' : 'Chiave host SSH modificata'}
             {question.isBastion ? ' (Bastion)' : ''}
           </h3>
         </div>
 
-        <div className="p-5 space-y-3 leading-relaxed text-[#CBD5E1]">
+        <div className="p-5 space-y-3 leading-relaxed text-soft">
           {isNew ? (
             <p>
               È la prima connessione a {server}: la sua chiave non è ancora in{' '}
-              <span className="font-mono text-[#9AA7BC]">~/.ssh/known_hosts</span>.
+              <span className="font-mono text-muted">~/.ssh/known_hosts</span>.
             </p>
           ) : (
             <p>
               La chiave del server {server} non corrisponde a quella salvata in{' '}
-              <span className="font-mono text-[#9AA7BC]">~/.ssh/known_hosts</span> (riga{' '}
+              <span className="font-mono text-muted">~/.ssh/known_hosts</span> (riga{' '}
               {question.line}).
             </p>
           )}
-          <div className="p-2.5 bg-[#0D1016] border border-[#262E3D] rounded font-mono text-[11px] space-y-1">
-            <div className="text-[#8B98AD]">
+          <div className="p-2.5 bg-canvas border border-hairline rounded font-mono text-[11px] space-y-1">
+            <div className="text-subtle">
               {isNew ? 'Fingerprint SHA-256:' : 'Nuovo fingerprint SHA-256:'}
             </div>
-            <div className="text-[#4CC2FF] break-all">{question.fingerprint}</div>
+            <div className="text-accent break-all">{question.fingerprint}</div>
           </div>
-          <p className="text-[11px] text-[#9AA7BC]">
+          <p className="text-[11px] text-muted">
             {isNew
               ? "Se puoi, confronta l'impronta con quella comunicata da chi gestisce il server. Accettandola viene salvata e non verrà più chiesta."
               : 'Questo succede se il server o il container è stato ricreato, oppure in caso di attacco Man-in-the-Middle. Vuoi accettare la nuova chiave e aggiornare known_hosts?'}
           </p>
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-5 py-3 bg-[#11151D] border-t border-[#262E3D]">
+        <div className="flex items-center justify-end gap-2 px-5 py-3 bg-surface border-t border-hairline">
           <button
             type="button"
             autoFocus
             onClick={() => onAnswer(false)}
-            className="px-3.5 py-2 bg-[#1C222E] hover:bg-[#262F40] border border-[#2D374B] text-[#E6EDF3] font-medium rounded cursor-pointer"
+            className="px-3.5 py-2 bg-elevated hover:bg-selected border border-line text-strong font-medium rounded cursor-pointer"
           >
             Rifiuta connessione
           </button>
           <button
             type="button"
             onClick={() => onAnswer(true)}
-            className="px-3.5 py-2 bg-[#F59E0B] hover:bg-[#FBBF24] text-[#0D1016] font-semibold rounded cursor-pointer"
+            className="px-3.5 py-2 bg-warning hover:bg-warning-strong text-on-accent font-semibold rounded cursor-pointer"
           >
             {isNew ? 'Accetta e salva chiave' : 'Accetta e aggiorna chiave'}
           </button>

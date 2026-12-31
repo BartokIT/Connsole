@@ -148,8 +148,8 @@ const ResizableAxisGroup: React.FC<ResizableAxisGroupProps> = ({
                   isRow ? 'w-[3px] h-full' : 'h-[3px] w-full'
                 } ${
                   draggingIndex === idx
-                    ? 'bg-[#4CC2FF]'
-                    : 'bg-[#242E42] group-hover:bg-[#4CC2FF]/80'
+                    ? 'bg-accent'
+                    : 'bg-selected group-hover:bg-accent/80'
                 }`}
               />
             </div>

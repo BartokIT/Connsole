@@ -12,7 +12,7 @@ import {
   Type,
   X,
 } from 'lucide-react';
-import { AppSettings, CitrixMode, CustomTerminalTheme, ProxyMode } from '../types';
+import { AppSettings, AppThemeMode, CitrixMode, CustomTerminalTheme, ProxyMode } from '../types';
 import {
   buildThemeSpecFromCustom,
   TERMINAL_FONT_PRESETS,
@@ -169,28 +169,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-3xl max-h-[88vh] flex flex-col bg-[#151922] border border-[#2D374B] rounded-lg shadow-2xl overflow-hidden text-xs text-[#E6EDF3]"
+        className="w-full max-w-3xl max-h-[88vh] flex flex-col bg-surface border border-line rounded-lg shadow-2xl overflow-hidden text-xs text-strong"
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 bg-[#121722] border-b border-[#262E3D] shrink-0">
-          <h2 className="text-base font-semibold text-white">Impostazioni Connsole</h2>
+        <div className="flex items-center justify-between px-5 py-3.5 bg-surface border-b border-hairline shrink-0">
+          <h2 className="text-base font-semibold text-strong">Impostazioni Connsole</h2>
           <button
             type="button"
             onClick={onClose}
             aria-label="Chiudi impostazioni"
-            className="p-1 text-[#8B98AD] hover:text-white rounded cursor-pointer"
+            className="p-1 text-subtle hover:text-strong rounded cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Tabs */}
-        <div className="flex items-center gap-1 px-5 py-2 bg-[#0F131C] border-b border-[#262E3D] shrink-0">
+        <div className="flex items-center gap-1 px-5 py-2 bg-canvas border-b border-hairline shrink-0">
           {(
             [
               ['proxy', 'Proxy & Rete', Globe],
               ['font', 'Font & Terminale', Type],
-              ['themes', 'Schemi Colori', Palette],
+              ['themes', 'Aspetto', Palette],
               ['citrix', 'Citrix', Monitor],
             ] as const
           ).map(([id, label, Icon]) => (
@@ -200,11 +200,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onClick={() => setActiveTab(id)}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs cursor-pointer transition-colors ${
                 activeTab === id
-                  ? 'bg-[#1D2535] text-white font-semibold border border-[#4CC2FF]/55'
-                  : 'text-[#9AA7BC] hover:text-white border border-transparent'
+                  ? 'bg-hover text-strong font-semibold border border-accent/55'
+                  : 'text-muted hover:text-strong border border-transparent'
               }`}
             >
-              <Icon className="w-3.5 h-3.5 text-[#4CC2FF]" />
+              <Icon className="w-3.5 h-3.5 text-accent" />
               <span>{label}</span>
             </button>
           ))}
@@ -214,13 +214,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4">
           {activeTab === 'proxy' && (
             <div className="space-y-4">
-              <div className="p-3.5 bg-[#11151D] border border-[#262E3D] rounded space-y-2.5">
+              <div className="p-3.5 bg-surface border border-hairline rounded space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <div className="text-xs font-semibold text-white">
+                    <div className="text-xs font-semibold text-strong">
                       Modalità Proxy per Terminali Locali &amp; Installazione Agenti AI
                     </div>
-                    <p className="text-[11px] text-[#8B98AD] mt-0.5">
+                    <p className="text-[11px] text-subtle mt-0.5">
                       Propaga automaticamente <span className="font-mono">HTTP_PROXY</span>,{' '}
                       <span className="font-mono">HTTPS_PROXY</span>,{' '}
                       <span className="font-mono">NO_PROXY</span> e le variabili{' '}
@@ -244,42 +244,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onClick={() => onChangeSettings({ proxyMode: mode })}
                       className={`p-2.5 rounded border text-left cursor-pointer transition-colors ${
                         settings.proxyMode === mode
-                          ? 'bg-[#1A2436] border-[#4CC2FF] text-white'
-                          : 'bg-[#0D1016] border-[#262E3D] text-[#9AA7BC] hover:text-white'
+                          ? 'bg-hover border-accent text-strong'
+                          : 'bg-canvas border-hairline text-muted hover:text-strong'
                       }`}
                     >
                       <div className="font-medium text-xs">{title}</div>
-                      <div className="text-[10.5px] text-[#7D8A9E] mt-0.5">{desc}</div>
+                      <div className="text-[10.5px] text-subtle mt-0.5">{desc}</div>
                     </button>
                   ))}
                 </div>
               </div>
 
               {settings.proxyMode === 'system' && (
-                <div className="p-3.5 bg-[#11151D] border border-[#262E3D] rounded space-y-2">
+                <div className="p-3.5 bg-surface border border-hairline rounded space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="font-medium text-[#C9D4E3]">
+                    <span className="font-medium text-soft">
                       Proxy di sistema rilevato
                     </span>
                     <button
                       type="button"
                       onClick={onRefreshProxyStatus}
-                      className="inline-flex items-center gap-1 px-2 py-1 bg-[#1C222E] hover:bg-[#252E40] border border-[#2D374B] rounded text-[11px] text-[#C9D4E3] cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2 py-1 bg-elevated hover:bg-selected border border-line rounded text-[11px] text-soft cursor-pointer"
                     >
                       <RefreshCw className="w-3 h-3" />
                       <span>Ricontrolla</span>
                     </button>
                   </div>
                   {proxyStatus?.active ? (
-                    <div className="p-2.5 bg-[#0A0D12] border border-[#22C55E]/35 rounded font-mono text-[11px] space-y-1 break-all">
-                      <div className="text-[#4ADE80]">Attivo ({proxyStatus.source})</div>
+                    <div className="p-2.5 bg-terminal border border-success/35 rounded font-mono text-[11px] space-y-1 break-all">
+                      <div className="text-success">Attivo ({proxyStatus.source})</div>
                       {proxyStatus.pacUrl && <div>Script = {proxyStatus.pacUrl}</div>}
                       {proxyStatus.httpProxy && <div>HTTP   = {proxyStatus.httpProxy}</div>}
                       {proxyStatus.httpsProxy && <div>HTTPS  = {proxyStatus.httpsProxy}</div>}
                       {proxyStatus.bypass && <div>Eccezioni = {proxyStatus.bypass}</div>}
                     </div>
                   ) : (
-                    <div className="p-2.5 bg-[#0A0D12] border border-[#262E3D] rounded text-[11px] text-[#8B98AD]">
+                    <div className="p-2.5 bg-terminal border border-hairline rounded text-[11px] text-subtle">
                       Nessun proxy di sistema attivo rilevato.
                     </div>
                   )}
@@ -287,10 +287,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
 
               {settings.proxyMode === 'manual' && (
-                <div className="p-3.5 bg-[#11151D] border border-[#262E3D] rounded space-y-3">
+                <div className="p-3.5 bg-surface border border-hairline rounded space-y-3">
                   <div className="grid grid-cols-2 gap-3">
                     <label className="space-y-1.5">
-                      <span className="text-[#9AA7BC] font-medium">HTTP Proxy</span>
+                      <span className="text-muted font-medium">HTTP Proxy</span>
                       <input
                         type="text"
                         value={settings.manualHttpProxy}
@@ -298,11 +298,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onChangeSettings({ manualHttpProxy: e.target.value })
                         }
                         placeholder="http://proxy.azienda.local:8080"
-                        className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] font-mono"
+                        className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong font-mono"
                       />
                     </label>
                     <label className="space-y-1.5">
-                      <span className="text-[#9AA7BC] font-medium">HTTPS Proxy</span>
+                      <span className="text-muted font-medium">HTTPS Proxy</span>
                       <input
                         type="text"
                         value={settings.manualHttpsProxy}
@@ -310,12 +310,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onChangeSettings({ manualHttpsProxy: e.target.value })
                         }
                         placeholder="http://proxy.azienda.local:8080"
-                        className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] font-mono"
+                        className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong font-mono"
                       />
                     </label>
                   </div>
                   <label className="block space-y-1.5">
-                    <span className="text-[#9AA7BC] font-medium">
+                    <span className="text-muted font-medium">
                       Eccezioni (NO_PROXY, separati da virgola)
                     </span>
                     <input
@@ -325,7 +325,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onChangeSettings({ manualNoProxy: e.target.value })
                       }
                       placeholder="localhost,127.0.0.1,.azienda.local"
-                      className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] font-mono"
+                      className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong font-mono"
                     />
                   </label>
                 </div>
@@ -344,10 +344,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {activeTab === 'font' && (
             <div className="space-y-4">
-              <div className="p-3.5 bg-[#11151D] border border-[#262E3D] rounded space-y-3">
+              <div className="p-3.5 bg-surface border border-hairline rounded space-y-3">
                 <div className="grid grid-cols-2 gap-3">
                   <label className="space-y-1.5">
-                    <span className="text-[#9AA7BC] font-medium">Famiglia font terminale</span>
+                    <span className="text-muted font-medium">Famiglia font terminale</span>
                     <select
                       value={matchedPreset ? matchedPreset.cssFamily : '__custom__'}
                       onChange={(e) => {
@@ -355,7 +355,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onChangeSettings({ terminalFontFamily: e.target.value });
                         }
                       }}
-                      className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+                      className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong"
                     >
                       {TERMINAL_FONT_PRESETS.map((f) => (
                         <option key={f.id} value={f.cssFamily}>
@@ -372,7 +372,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   <div className="grid grid-cols-2 gap-2">
                     <label className="space-y-1.5">
-                      <span className="text-[#9AA7BC] font-medium">
+                      <span className="text-muted font-medium">
                         Dimensione ({settings.terminalFontSize}px)
                       </span>
                       <input
@@ -384,11 +384,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onChange={(e) =>
                           onChangeSettings({ terminalFontSize: Number(e.target.value) })
                         }
-                        className="w-full accent-[#4CC2FF] mt-2"
+                        className="w-full accent-accent mt-2"
                       />
                     </label>
                     <label className="space-y-1.5">
-                      <span className="text-[#9AA7BC] font-medium">
+                      <span className="text-muted font-medium">
                         Interlinea ({settings.terminalLineHeight.toFixed(2)})
                       </span>
                       <input
@@ -400,7 +400,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onChange={(e) =>
                           onChangeSettings({ terminalLineHeight: Number(e.target.value) })
                         }
-                        className="w-full accent-[#4CC2FF] mt-2"
+                        className="w-full accent-accent mt-2"
                       />
                     </label>
                   </div>
@@ -408,7 +408,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="flex items-end gap-2">
                   <label className="flex-1 space-y-1.5">
-                    <span className="text-[#9AA7BC] font-medium">
+                    <span className="text-muted font-medium">
                       Oppure inserisci un font installato su Windows
                     </span>
                     <input
@@ -416,7 +416,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       value={customFontInput}
                       onChange={(e) => setCustomFontInput(e.target.value)}
                       placeholder='es. "MesloLGS NF", "Source Code Pro", "IBM Plex Mono"'
-                      className="w-full px-3 py-1.5 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] font-mono"
+                      className="w-full px-3 py-1.5 bg-canvas border border-hairline rounded text-strong font-mono"
                     />
                   </label>
                   <button
@@ -430,7 +430,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onChangeSettings({ terminalFontFamily: normalized });
                       setCustomFontInput('');
                     }}
-                    className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#262F40] border border-[#2D374B] text-[#E6EDF3] rounded cursor-pointer"
+                    className="px-3 py-1.5 bg-elevated hover:bg-selected border border-line text-strong rounded cursor-pointer"
                   >
                     Applica font
                   </button>
@@ -438,8 +438,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
 
               {/* Live Font Preview */}
-              <div className="p-4 bg-[#0A0D12] border border-[#262E3D] rounded space-y-1">
-                <div className="text-[10.5px] text-[#7D8A9E] mb-2">
+              <div className="p-4 bg-terminal border border-hairline rounded space-y-1">
+                <div className="text-[10.5px] text-subtle mb-2">
                   Anteprima live ({settings.terminalFontFamily})
                 </div>
                 <div
@@ -450,13 +450,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   }}
                 >
                   <div>
-                    <span className="text-[#4CC2FF]">deploy@prod-api-01</span>:
-                    <span className="text-[#4ADE80]">/etc/nginx</span>$ ls -la
+                    <span className="text-accent">deploy@prod-api-01</span>:
+                    <span className="text-success">/etc/nginx</span>$ ls -la
                   </div>
-                  <div className="text-[#D8E1EB]">
+                  <div className="text-fg">
                     -rw-r--r-- 1 root root 4096 Dec 23 11:42 nginx.conf
                   </div>
-                  <div className="text-[#FBBF24]">
+                  <div className="text-warning">
                     0O 1lI | =&gt; != === -&gt; [0..9] &#123;truecolor&#125;
                   </div>
                 </div>
@@ -466,16 +466,51 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {activeTab === 'themes' && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <div className="lg:col-span-2 p-3.5 bg-surface border border-hairline rounded space-y-2.5">
+                <div>
+                  <div className="text-xs font-semibold text-strong">Tema dell&apos;app</div>
+                  <p className="text-[11px] text-subtle mt-0.5 leading-relaxed">
+                    Vale anche per i terminali con tema automatico. Per averne uno sempre chiaro o
+                    sempre scuro, sceglilo nella sessione o nella sua cartella.
+                  </p>
+                </div>
+                <div role="radiogroup" aria-label="Tema dell'app" className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      ['auto', 'Automatico', 'Come il tema di Windows'],
+                      ['light', 'Chiaro', 'Sempre chiaro'],
+                      ['dark', 'Scuro', 'Sempre scuro'],
+                    ] as [AppThemeMode, string, string][]
+                  ).map(([mode, title, desc]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="radio"
+                      aria-checked={settings.appTheme === mode}
+                      onClick={() => onChangeSettings({ appTheme: mode })}
+                      className={`p-2.5 rounded border text-left cursor-pointer transition-colors ${
+                        settings.appTheme === mode
+                          ? 'bg-hover border-accent text-strong'
+                          : 'bg-canvas border-hairline text-muted hover:text-strong'
+                      }`}
+                    >
+                      <div className="font-medium text-xs">{title}</div>
+                      <div className="text-[10.5px] text-subtle mt-0.5">{desc}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Left: Existing built-in + custom themes */}
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-white">
+                  <span className="font-semibold text-strong">
                     Schemi personalizzati ({customThemes.length})
                   </span>
                   <button
                     type="button"
                     onClick={handleStartNewTheme}
-                    className="inline-flex items-center gap-1 text-[#4CC2FF] hover:text-[#70D0FF] font-medium cursor-pointer"
+                    className="inline-flex items-center gap-1 text-accent hover:text-accent-strong font-medium cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Nuovo schema</span>
@@ -483,7 +518,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {customThemes.length === 0 ? (
-                  <div className="p-3 bg-[#11151D] border border-[#262E3D] rounded text-[11px] text-[#8B98AD]">
+                  <div className="p-3 bg-surface border border-hairline rounded text-[11px] text-subtle">
                     Nessuno schema personalizzato creato. Usa il modulo a destra per crearne uno: apparirà subito nelle impostazioni di cartelle e sessioni.
                   </div>
                 ) : (
@@ -491,7 +526,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     {customThemes.map((ct) => (
                       <div
                         key={ct.id}
-                        className="flex items-center justify-between gap-2 p-2.5 bg-[#11151D] border border-[#262E3D] rounded"
+                        className="flex items-center justify-between gap-2 p-2.5 bg-surface border border-hairline rounded"
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="flex items-center gap-0.5 shrink-0">
@@ -503,7 +538,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               />
                             ))}
                           </span>
-                          <span className="font-medium text-[#E6EDF3] truncate">
+                          <span className="font-medium text-strong truncate">
                             {ct.name}
                           </span>
                         </div>
@@ -512,7 +547,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             type="button"
                             onClick={() => handleStartEditTheme(ct)}
                             title="Modifica schema"
-                            className="p-1 text-[#8B98AD] hover:text-white cursor-pointer"
+                            className="p-1 text-subtle hover:text-strong cursor-pointer"
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
@@ -520,7 +555,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             type="button"
                             onClick={() => onDeleteCustomTheme(ct.id)}
                             title="Elimina schema"
-                            className="p-1 text-[#8B98AD] hover:text-[#F87171] cursor-pointer"
+                            className="p-1 text-subtle hover:text-danger cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -530,15 +565,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 )}
 
-                <div className="pt-2 border-t border-[#222A39] space-y-1.5">
-                  <span className="text-[11px] font-medium text-[#8B98AD]">
+                <div className="pt-2 border-t border-hairline space-y-1.5">
+                  <span className="text-[11px] font-medium text-subtle">
                     Schemi predefiniti ({TERMINAL_THEME_LIST.length})
                   </span>
                   <div className="grid grid-cols-2 gap-1.5">
                     {TERMINAL_THEME_LIST.map((t) => (
                       <div
                         key={t.id}
-                        className="flex items-center gap-1.5 px-2 py-1.5 bg-[#0D1016] border border-[#232B3A] rounded text-[11px] text-[#C9D4E3]"
+                        className="flex items-center gap-1.5 px-2 py-1.5 bg-canvas border border-hairline rounded text-[11px] text-soft"
                       >
                         <span className="flex items-center gap-0.5 shrink-0">
                           {t.swatchClasses.map((cls, i) => (
@@ -558,14 +593,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {/* Right: Create / Edit custom color scheme */}
               <form
                 onSubmit={handleSaveThemeSubmit}
-                className="p-3.5 bg-[#11151D] border border-[#262E3D] rounded space-y-3"
+                className="p-3.5 bg-surface border border-hairline rounded space-y-3"
               >
-                <div className="font-semibold text-white">
+                <div className="font-semibold text-strong">
                   {editingThemeId ? 'Modifica schema colori' : 'Crea nuovo schema colori'}
                 </div>
 
                 <label className="block space-y-1">
-                  <span className="text-[#9AA7BC] font-medium">Nome schema</span>
+                  <span className="text-muted font-medium">Nome schema</span>
                   <input
                     type="text"
                     required
@@ -574,7 +609,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       setThemeDraft((prev) => ({ ...prev, name: e.target.value }))
                     }
                     placeholder="es. Matrix Verde, Azienda Prod..."
-                    className="w-full px-2.5 py-1.5 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+                    className="w-full px-2.5 py-1.5 bg-canvas border border-hairline rounded text-strong"
                   />
                 </label>
 
@@ -595,11 +630,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   ).map(([field, label]) => (
                     <label
                       key={field}
-                      className="flex items-center justify-between gap-2 px-2 py-1 bg-[#0D1016] border border-[#262E3D] rounded"
+                      className="flex items-center justify-between gap-2 px-2 py-1 bg-canvas border border-hairline rounded"
                     >
-                      <span className="text-[11px] text-[#C9D4E3]">{label}</span>
+                      <span className="text-[11px] text-soft">{label}</span>
                       <span className="flex items-center gap-1.5">
-                        <span className="font-mono text-[10px] text-[#7D8A9E]">
+                        <span className="font-mono text-[10px] text-subtle">
                           {themeDraft[field]}
                         </span>
                         <input
@@ -646,14 +681,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <button
                       type="button"
                       onClick={handleStartNewTheme}
-                      className="px-3 py-1.5 text-[#9AA7BC] hover:text-white rounded cursor-pointer"
+                      className="px-3 py-1.5 text-muted hover:text-strong rounded cursor-pointer"
                     >
                       Annulla
                     </button>
                   )}
                   <button
                     type="submit"
-                    className="px-3.5 py-1.5 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold rounded cursor-pointer"
+                    className="px-3.5 py-1.5 bg-accent hover:bg-accent-strong text-on-accent font-semibold rounded cursor-pointer"
                   >
                     {editingThemeId ? 'Salva modifiche' : 'Salva schema'}
                   </button>
@@ -664,10 +699,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {activeTab === 'citrix' && (
             <div className="space-y-4">
-              <div className="p-3.5 bg-[#11151D] border border-[#262E3D] rounded space-y-2.5">
+              <div className="p-3.5 bg-surface border border-hairline rounded space-y-2.5">
                 <div>
-                  <div className="text-xs font-semibold text-white">Modalità Citrix / RDSH</div>
-                  <p className="text-[11px] text-[#8B98AD] mt-0.5 leading-relaxed">
+                  <div className="text-xs font-semibold text-strong">Modalità Citrix / RDSH</div>
+                  <p className="text-[11px] text-subtle mt-0.5 leading-relaxed">
                     Vale per tutta l&apos;app: disegno del terminale senza GPU, niente animazioni,
                     porte dei tunnel alternative se occupate da altri utenti, download SFTP sul
                     disco del client Citrix. Il server MCP locale viene spento.
@@ -689,31 +724,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onClick={() => onChangeSettings({ citrixMode: mode })}
                       className={`p-2.5 rounded border text-left cursor-pointer transition-colors ${
                         settings.citrixMode === mode
-                          ? 'bg-[#1A2436] border-[#4CC2FF] text-white'
-                          : 'bg-[#0D1016] border-[#262E3D] text-[#9AA7BC] hover:text-white'
+                          ? 'bg-hover border-accent text-strong'
+                          : 'bg-canvas border-hairline text-muted hover:text-strong'
                       }`}
                     >
                       <div className="font-medium text-xs">{title}</div>
-                      <div className="text-[10.5px] text-[#7D8A9E] mt-0.5">{desc}</div>
+                      <div className="text-[10.5px] text-subtle mt-0.5">{desc}</div>
                     </button>
                   ))}
                 </div>
-                <p className="text-[11px] text-[#8B98AD]">
+                <p className="text-[11px] text-subtle">
                   {citrixDetected
                     ? 'Questa è una sessione Citrix/RDSH: il server MCP resta spento anche con la modalità disattivata.'
                     : 'Questa non è una sessione Citrix/RDSH.'}
                 </p>
               </div>
 
-              <div className="p-4 bg-[#11151D] border border-[#262E3D] rounded space-y-3">
+              <div className="p-4 bg-surface border border-hairline rounded space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <div className="text-xs font-semibold text-white">
+                    <div className="text-xs font-semibold text-strong">
                       Associazione file .ica in Esplora File di Windows
                     </div>
-                    <p className="text-[11px] text-[#8B98AD] mt-0.5 leading-relaxed">
-                      Registra Connsole nel menu <span className="font-mono text-[#E6EDF3]">&quot;Apri con&quot;</span> di
-                      Esplora File per i file <span className="font-mono text-[#E6EDF3]">.ica</span>.
+                    <p className="text-[11px] text-subtle mt-0.5 leading-relaxed">
+                      Registra Connsole nel menu <span className="font-mono text-strong">&quot;Apri con&quot;</span> di
+                      Esplora File per i file <span className="font-mono text-strong">.ica</span>.
                       La registrazione avviene solo nel profilo utente corrente (
                       <span className="font-mono">HKCU\Software\Classes</span>), senza diritti di
                       amministratore.
@@ -747,7 +782,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onNotify?.(`Errore registrazione .ica: ${msg}`);
                         });
                     }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold rounded text-xs cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-accent hover:bg-accent-strong text-on-accent font-semibold rounded text-xs cursor-pointer"
                   >
                     <Monitor className="w-3.5 h-3.5" />
                     <span>Registra in Esplora File (&quot;Apri con&quot; .ica)</span>
@@ -758,8 +793,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div
                     className={`flex items-start gap-2 p-2.5 rounded border text-[11px] ${
                       icaRegisterResult.ok
-                        ? 'bg-[#10241A] border-[#22C55E]/40 text-[#86EFAC]'
-                        : 'bg-[#261619] border-[#EF4444]/40 text-[#FCA5A5]'
+                        ? 'bg-success-soft border-success/40 text-success'
+                        : 'bg-danger-soft border-danger/40 text-danger'
                     }`}
                   >
                     {icaRegisterResult.ok ? (
@@ -772,15 +807,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 )}
               </div>
 
-              <div className="p-4 bg-[#11151D] border border-[#262E3D] rounded space-y-2.5">
+              <div className="p-4 bg-surface border border-hairline rounded space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-white">
+                  <span className="font-semibold text-strong">
                     Stato Citrix Workspace App
                   </span>
                   <button
                     type="button"
                     onClick={refreshCitrixInfo}
-                    className="inline-flex items-center gap-1 px-2 py-1 bg-[#1C222E] hover:bg-[#252E40] border border-[#2D374B] rounded text-[11px] text-[#C9D4E3] cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2 py-1 bg-elevated hover:bg-selected border border-line rounded text-[11px] text-soft cursor-pointer"
                   >
                     <RefreshCw className={`w-3 h-3 ${checkingCitrix ? 'animate-spin' : ''}`} />
                     <span>Ricontrolla</span>
@@ -788,14 +823,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 {!isTauriRuntime() ? (
-                  <div className="text-[11px] text-[#8B98AD]">
+                  <div className="text-[11px] text-subtle">
                     Rilevamento disponibile nella build desktop Windows.
                   </div>
                 ) : citrixInfo ? (
-                  <div className="p-2.5 bg-[#0A0D12] border border-[#262E3D] rounded font-mono text-[11px] space-y-1">
+                  <div className="p-2.5 bg-terminal border border-hairline rounded font-mono text-[11px] space-y-1">
                     <div
                       className={
-                        citrixInfo.installed ? 'text-[#4ADE80]' : 'text-[#FBBF24]'
+                        citrixInfo.installed ? 'text-success' : 'text-warning'
                       }
                     >
                       {citrixInfo.installed
@@ -803,19 +838,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         : 'Citrix Workspace App non rilevato su questo PC'}
                     </div>
                     {citrixInfo.wficaPath && (
-                      <div className="text-[#CBD5E1] break-all">
+                      <div className="text-soft break-all">
                         Engine: {citrixInfo.wficaPath}
                       </div>
                     )}
                     {citrixInfo.ccmSdkPath && (
-                      <div className="text-[#CBD5E1] break-all">
+                      <div className="text-soft break-all">
                         CCM SDK: {citrixInfo.ccmSdkPath} (
                         {citrixInfo.ccmSdkAvailable ? 'attivo' : 'non disponibile'})
                       </div>
                     )}
                   </div>
                 ) : (
-                  <div className="text-[11px] text-[#8B98AD]">Controllo in corso…</div>
+                  <div className="text-[11px] text-subtle">Controllo in corso…</div>
                 )}
               </div>
             </div>
@@ -823,11 +858,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-end px-5 py-3 bg-[#121722] border-t border-[#262E3D] shrink-0">
+        <div className="flex items-center justify-end px-5 py-3 bg-surface border-t border-hairline shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-1.5 bg-[#1C222E] hover:bg-[#262F40] border border-[#2D374B] text-[#E6EDF3] font-medium rounded cursor-pointer"
+            className="px-4 py-1.5 bg-elevated hover:bg-selected border border-line text-strong font-medium rounded cursor-pointer"
           >
             Chiudi
           </button>

@@ -132,35 +132,35 @@ export const SessionsYamlModal: React.FC<SessionsYamlModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-      <div className="w-full max-w-3xl h-[80vh] flex flex-col bg-[#151922] border border-[#354259] rounded-lg overflow-hidden">
+      <div className="w-full max-w-3xl h-[80vh] flex flex-col bg-surface border border-line rounded-lg overflow-hidden">
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 bg-[#10141C] border-b border-[#262E3D] shrink-0">
+        <div className="flex items-center justify-between px-5 py-3.5 bg-surface border-b border-hairline shrink-0">
           <div className="space-y-0.5">
-            <h2 className="text-base font-semibold text-white">
+            <h2 className="text-base font-semibold text-strong">
               Import / Export Sessioni YAML
             </h2>
-            <p className="text-xs text-[#8B98AD]">
+            <p className="text-xs text-subtle">
               Formato dichiarativo Git-friendly con gerarchia cartelle completa e nessuna password in chiaro.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-[#A8B5C8] hover:text-white hover:bg-[#1E2636] rounded cursor-pointer"
+            className="p-1.5 text-muted hover:text-strong hover:bg-hover rounded cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Modal Mode Tabs */}
-        <div className="flex items-center gap-2 px-5 pt-3 bg-[#0D1016] border-b border-[#2D384D] shrink-0">
+        <div className="flex items-center gap-2 px-5 pt-3 bg-canvas border-b border-line shrink-0">
           <button
             type="button"
             onClick={() => setTab('export')}
             className={`px-4 py-2 text-xs rounded-t-md border-t-2 border-x cursor-pointer whitespace-nowrap ${
               tab === 'export'
-                ? 'bg-[#1D2535] border-t-[#4CC2FF] border-x-[#384660] text-white font-semibold -mb-px'
-                : 'bg-[#121722] border-t-transparent border-x-transparent text-[#B4C0D3] hover:text-white mb-1'
+                ? 'bg-hover border-t-accent border-x-line text-strong font-semibold -mb-px'
+                : 'bg-surface border-t-transparent border-x-transparent text-muted hover:text-strong mb-1'
             }`}
           >
             Esporta YAML ({folders.length} cartelle · {sessions.length} sessioni)
@@ -170,8 +170,8 @@ export const SessionsYamlModal: React.FC<SessionsYamlModalProps> = ({
             onClick={() => setTab('import')}
             className={`px-4 py-2 text-xs rounded-t-md border-t-2 border-x cursor-pointer whitespace-nowrap ${
               tab === 'import'
-                ? 'bg-[#1D2535] border-t-[#4CC2FF] border-x-[#384660] text-white font-semibold -mb-px'
-                : 'bg-[#121722] border-t-transparent border-x-transparent text-[#B4C0D3] hover:text-white mb-1'
+                ? 'bg-hover border-t-accent border-x-line text-strong font-semibold -mb-px'
+                : 'bg-surface border-t-transparent border-x-transparent text-muted hover:text-strong mb-1'
             }`}
           >
             Importa YAML (.yaml / .yml)
@@ -182,17 +182,17 @@ export const SessionsYamlModal: React.FC<SessionsYamlModalProps> = ({
         {tab === 'export' ? (
           <div className="flex-1 flex flex-col min-h-0 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3 shrink-0">
-              <div className="text-xs text-[#9AA7BC]">
+              <div className="text-xs text-muted">
                 Anteprima pronta per backup, versionamento Git o condivisione con il team.
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={handleCopyYaml}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1C2434] hover:bg-[#253045] border border-[#354259] text-xs font-medium text-[#E6EDF3] rounded cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-hover hover:bg-selected border border-line text-xs font-medium text-strong rounded cursor-pointer whitespace-nowrap"
                 >
                   {copied ? (
-                    <Check className="w-3.5 h-3.5 text-[#4ADE80]" />
+                    <Check className="w-3.5 h-3.5 text-success" />
                   ) : (
                     <Copy className="w-3.5 h-3.5" />
                   )}
@@ -201,7 +201,7 @@ export const SessionsYamlModal: React.FC<SessionsYamlModalProps> = ({
                 <button
                   type="button"
                   onClick={handleDownloadYaml}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] text-xs font-semibold rounded cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-accent hover:bg-accent-strong text-on-accent text-xs font-semibold rounded cursor-pointer whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Scarica connsole-sessions.yaml
@@ -209,7 +209,7 @@ export const SessionsYamlModal: React.FC<SessionsYamlModalProps> = ({
               </div>
             </div>
 
-            <pre className="flex-1 min-h-0 overflow-auto p-4 bg-[#0A0D12] border border-[#262E3D] rounded-md font-mono text-xs leading-relaxed text-[#D8E1EB]">
+            <pre className="flex-1 min-h-0 overflow-auto p-4 bg-terminal border border-hairline rounded-md font-mono text-xs leading-relaxed text-fg">
               <code>{exportedYaml}</code>
             </pre>
           </div>
@@ -228,9 +228,9 @@ export const SessionsYamlModal: React.FC<SessionsYamlModalProps> = ({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1C2434] hover:bg-[#253045] border border-[#354259] text-xs font-medium text-white rounded cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-hover hover:bg-selected border border-line text-xs font-medium text-strong rounded cursor-pointer whitespace-nowrap"
                 >
-                  <FileUp className="w-3.5 h-3.5 text-[#4CC2FF]" />
+                  <FileUp className="w-3.5 h-3.5 text-accent" />
                   Carica file .yaml
                 </button>
                 <button
@@ -239,26 +239,26 @@ export const SessionsYamlModal: React.FC<SessionsYamlModalProps> = ({
                     setImportText(SAMPLE_IMPORT_YAML);
                     setLoadedFileName('esempio-enterprise.yaml');
                   }}
-                  className="px-2.5 py-1.5 text-xs text-[#9AA7BC] hover:text-[#4CC2FF] cursor-pointer whitespace-nowrap"
+                  className="px-2.5 py-1.5 text-xs text-muted hover:text-accent cursor-pointer whitespace-nowrap"
                 >
                   Inserisci esempio YAML
                 </button>
                 {loadedFileName && (
-                  <span className="text-xs font-mono text-[#7DD3FC] truncate max-w-[200px]">
+                  <span className="text-xs font-mono text-info truncate max-w-[200px]">
                     {loadedFileName}
                   </span>
                 )}
               </div>
 
               {/* Merge vs Replace segmented switch */}
-              <div className="flex items-center gap-1 p-1 bg-[#0A0D13] border border-[#262E3D] rounded text-xs">
+              <div className="flex items-center gap-1 p-1 bg-terminal border border-hairline rounded text-xs">
                 <button
                   type="button"
                   onClick={() => setImportMode('merge')}
                   className={`px-2.5 py-1 rounded cursor-pointer whitespace-nowrap ${
                     importMode === 'merge'
-                      ? 'bg-[#1D2535] text-white font-semibold border border-[#4CC2FF]/50'
-                      : 'text-[#9AA7BC] hover:text-white border border-transparent'
+                      ? 'bg-hover text-strong font-semibold border border-accent/50'
+                      : 'text-muted hover:text-strong border border-transparent'
                   }`}
                 >
                   Unisci alle esistenti
@@ -268,8 +268,8 @@ export const SessionsYamlModal: React.FC<SessionsYamlModalProps> = ({
                   onClick={() => setImportMode('replace')}
                   className={`px-2.5 py-1 rounded cursor-pointer whitespace-nowrap ${
                     importMode === 'replace'
-                      ? 'bg-[#2A1C1E] text-[#FCA5A5] font-semibold border border-[#EF4444]/50'
-                      : 'text-[#9AA7BC] hover:text-white border border-transparent'
+                      ? 'bg-danger-soft text-danger font-semibold border border-danger/50'
+                      : 'text-muted hover:text-strong border border-transparent'
                   }`}
                 >
                   Sostituisci tutto
@@ -282,23 +282,23 @@ export const SessionsYamlModal: React.FC<SessionsYamlModalProps> = ({
               onChange={(e) => setImportText(e.target.value)}
               spellCheck={false}
               placeholder="Carica un file .yaml oppure incolla qui la configurazione YAML delle cartelle e sessioni..."
-              className="flex-1 min-h-0 w-full p-4 bg-[#0A0D12] border border-[#262E3D] rounded-md font-mono text-xs leading-relaxed text-[#E6EDF3] placeholder-[#566378] resize-none outline-none"
+              className="flex-1 min-h-0 w-full p-4 bg-terminal border border-hairline rounded-md font-mono text-xs leading-relaxed text-strong placeholder-faint resize-none outline-none"
             />
 
             {/* Live YAML Validation Status & Actions */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1 shrink-0">
               <div className="text-xs">
                 {!parsePreview ? (
-                  <span className="text-[#8B98AD]">
-                    Supporta file esportati da Connsole o YAML manuali con <span className="font-mono text-[#C9D4E3]">folderPath</span>.
+                  <span className="text-subtle">
+                    Supporta file esportati da Connsole o YAML manuali con <span className="font-mono text-soft">folderPath</span>.
                   </span>
                 ) : parsePreview.ok ? (
-                  <span className="inline-flex items-center gap-1.5 text-[#4ADE80] font-medium">
+                  <span className="inline-flex items-center gap-1.5 text-success font-medium">
                     <CheckCircle2 className="w-4 h-4 shrink-0" />
                     YAML valido: {parsePreview.folders.length} cartelle · {parsePreview.sessions.length} sessioni pronte ({importMode === 'merge' ? 'unione' : 'sostituzione'}).
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 text-[#F87171]">
+                  <span className="inline-flex items-center gap-1.5 text-danger">
                     <AlertCircle className="w-4 h-4 shrink-0" />
                     {parsePreview.error}
                   </span>
@@ -309,7 +309,7 @@ export const SessionsYamlModal: React.FC<SessionsYamlModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 text-xs text-[#A8B5C8] hover:text-white rounded cursor-pointer"
+                  className="px-4 py-2 text-xs text-muted hover:text-strong rounded cursor-pointer"
                 >
                   Annulla
                 </button>
@@ -317,7 +317,7 @@ export const SessionsYamlModal: React.FC<SessionsYamlModalProps> = ({
                   type="button"
                   disabled={!parsePreview || !parsePreview.ok}
                   onClick={handleConfirmImport}
-                  className="px-4 py-2 bg-[#4CC2FF] hover:bg-[#70D0FF] disabled:opacity-40 disabled:cursor-not-allowed text-[#0D1016] font-semibold text-xs rounded cursor-pointer whitespace-nowrap"
+                  className="px-4 py-2 bg-accent hover:bg-accent-strong disabled:opacity-40 disabled:cursor-not-allowed text-on-accent font-semibold text-xs rounded cursor-pointer whitespace-nowrap"
                 >
                   Importa sessioni
                 </button>

@@ -8,6 +8,8 @@ export type AuthMethod =
   | 'agent';
 
 export type BuiltinTerminalColorSchemeId =
+  | 'windows-auto'
+  | 'windows-light'
   | 'windows-dark'
   | 'prod-crimson'
   | 'nord'
@@ -40,7 +42,11 @@ export type ProxyAuthMode = 'windows' | 'credentials' | 'none';
 /** `auto`: attiva quando Connsole rileva di girare in una sessione Citrix/RDSH */
 export type CitrixMode = 'auto' | 'on' | 'off';
 
+/** `auto`: come il tema di Windows */
+export type AppThemeMode = 'auto' | 'light' | 'dark';
+
 export interface AppSettings {
+  appTheme: AppThemeMode;
   citrixMode: CitrixMode;
   proxyMode: ProxyMode;
   manualHttpProxy: string;

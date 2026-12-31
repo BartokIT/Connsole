@@ -16,9 +16,9 @@ const AUTH_OPTIONS: [ProxyAuthMode, string, string][] = [
 ];
 
 const INPUT_CLASS =
-  'w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] font-mono';
+  'w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong font-mono';
 const BUTTON_CLASS =
-  'px-3 py-2 bg-[#1C222E] hover:bg-[#252E40] border border-[#2D374B] rounded text-[#C9D4E3] cursor-pointer disabled:opacity-50 disabled:cursor-default';
+  'px-3 py-2 bg-elevated hover:bg-selected border border-line rounded text-soft cursor-pointer disabled:opacity-50 disabled:cursor-default';
 
 /** Autenticazione verso il proxy e prova del collegamento. */
 export const ProxyAccessPanel: React.FC<ProxyAccessPanelProps> = ({
@@ -71,10 +71,10 @@ export const ProxyAccessPanel: React.FC<ProxyAccessPanelProps> = ({
   };
 
   return (
-    <div className="p-3.5 bg-[#11151D] border border-[#262E3D] rounded space-y-3">
+    <div className="p-3.5 bg-surface border border-hairline rounded space-y-3">
       <div>
-        <div className="text-xs font-semibold text-white">Autenticazione del proxy</div>
-        <p className="text-[11px] text-[#8B98AD] mt-0.5">
+        <div className="text-xs font-semibold text-strong">Autenticazione del proxy</div>
+        <p className="text-[11px] text-subtle mt-0.5">
           Connsole si autentica al posto dei programmi nei terminali, che non vedono le credenziali.
           {status?.relay && (
             <>
@@ -94,12 +94,12 @@ export const ProxyAccessPanel: React.FC<ProxyAccessPanelProps> = ({
             onClick={() => onChangeSettings({ proxyAuth: mode })}
             className={`p-2.5 rounded border text-left cursor-pointer transition-colors ${
               settings.proxyAuth === mode
-                ? 'bg-[#1A2436] border-[#4CC2FF] text-white'
-                : 'bg-[#0D1016] border-[#262E3D] text-[#9AA7BC] hover:text-white'
+                ? 'bg-hover border-accent text-strong'
+                : 'bg-canvas border-hairline text-muted hover:text-strong'
             }`}
           >
             <div className="font-medium text-xs">{title}</div>
-            <div className="text-[10.5px] text-[#7D8A9E] mt-0.5">{desc}</div>
+            <div className="text-[10.5px] text-subtle mt-0.5">{desc}</div>
           </button>
         ))}
       </div>
@@ -108,7 +108,7 @@ export const ProxyAccessPanel: React.FC<ProxyAccessPanelProps> = ({
         <form onSubmit={handleSave} className="space-y-2">
           <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">Utente</span>
+              <span className="text-muted font-medium">Utente</span>
               <input
                 type="text"
                 value={username}
@@ -119,7 +119,7 @@ export const ProxyAccessPanel: React.FC<ProxyAccessPanelProps> = ({
               />
             </label>
             <label className="space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">Password</span>
+              <span className="text-muted font-medium">Password</span>
               <input
                 type="password"
                 value={password}
@@ -143,7 +143,7 @@ export const ProxyAccessPanel: React.FC<ProxyAccessPanelProps> = ({
                 Dimentica
               </button>
             )}
-            <span className="text-[11px] text-[#8B98AD]">
+            <span className="text-[11px] text-subtle">
               La password è conservata in Gestione credenziali di Windows.
             </span>
           </div>
@@ -151,7 +151,7 @@ export const ProxyAccessPanel: React.FC<ProxyAccessPanelProps> = ({
       )}
 
       <div className="space-y-1.5">
-        <label htmlFor="proxy-test-url" className="text-[#9AA7BC] font-medium">
+        <label htmlFor="proxy-test-url" className="text-muted font-medium">
           Prova il collegamento a un sito
         </label>
         <div className="flex gap-2">
@@ -174,7 +174,7 @@ export const ProxyAccessPanel: React.FC<ProxyAccessPanelProps> = ({
         {result && (
           <div
             role="status"
-            className={`text-[11px] break-words ${result.ok ? 'text-[#4ADE80]' : 'text-[#F87171]'}`}
+            className={`text-[11px] break-words ${result.ok ? 'text-success' : 'text-danger'}`}
           >
             {result.message}
           </div>

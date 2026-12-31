@@ -72,8 +72,8 @@ export const FolderTreePicker: React.FC<FolderTreePickerProps> = ({
           <div
             className={`flex items-center gap-1 px-1.5 py-1 rounded border transition-colors ${
               isSelected
-                ? 'bg-[#1D2535] border-[#4CC2FF]/55 text-white font-medium'
-                : 'border-transparent text-[#C9D4E3] hover:bg-[#161C28] hover:text-white'
+                ? 'bg-hover border-accent/55 text-strong font-medium'
+                : 'border-transparent text-soft hover:bg-elevated hover:text-strong'
             }`}
           >
             {hasChildren ? (
@@ -87,7 +87,7 @@ export const FolderTreePicker: React.FC<FolderTreePickerProps> = ({
                   }));
                 }}
                 aria-label={isCollapsed ? 'Espandi cartella' : 'Comprimi cartella'}
-                className="p-0.5 text-[#7D8A9E] hover:text-white rounded cursor-pointer shrink-0"
+                className="p-0.5 text-subtle hover:text-strong rounded cursor-pointer shrink-0"
               >
                 {isCollapsed ? (
                   <ChevronRight className="w-3 h-3" />
@@ -105,9 +105,9 @@ export const FolderTreePicker: React.FC<FolderTreePickerProps> = ({
               className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
             >
               {isSelected || (hasChildren && !isCollapsed) ? (
-                <FolderOpen className="w-3.5 h-3.5 text-[#4CC2FF] shrink-0" />
+                <FolderOpen className="w-3.5 h-3.5 text-accent shrink-0" />
               ) : (
-                <Folder className="w-3.5 h-3.5 text-[#8B98AD] shrink-0" />
+                <Folder className="w-3.5 h-3.5 text-subtle shrink-0" />
               )}
               <span className="truncate">{folder.name}</span>
 
@@ -119,18 +119,18 @@ export const FolderTreePicker: React.FC<FolderTreePickerProps> = ({
               )}
               {explicitTunnel && (
                 <span title={`Tunnel automatico: ${explicitTunnel.name}`} className="shrink-0">
-                  <Link2 className="w-3 h-3 text-[#FBBF24]" />
+                  <Link2 className="w-3 h-3 text-warning" />
                 </span>
               )}
             </button>
 
             {isSelected && (
-              <Check className="w-3.5 h-3.5 text-[#4CC2FF] shrink-0 mr-0.5" />
+              <Check className="w-3.5 h-3.5 text-accent shrink-0 mr-0.5" />
             )}
           </div>
 
           {hasChildren && !isCollapsed && (
-            <div className="ml-3.5 pl-2 border-l border-[#253044] space-y-0.5">
+            <div className="ml-3.5 pl-2 border-l border-hairline space-y-0.5">
               {renderBranch(folder.id)}
             </div>
           )}
@@ -144,8 +144,8 @@ export const FolderTreePicker: React.FC<FolderTreePickerProps> = ({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[#9AA7BC] font-medium">{label}</span>
-        <span className="text-[11px] font-mono text-[#7D8A9E] truncate max-w-[60%]">
+        <span className="text-muted font-medium">{label}</span>
+        <span className="text-[11px] font-mono text-subtle truncate max-w-[60%]">
           {selectedPath}
         </span>
       </div>
@@ -153,22 +153,22 @@ export const FolderTreePicker: React.FC<FolderTreePickerProps> = ({
       <div
         role="tree"
         aria-label={label}
-        className={`p-1.5 bg-[#0D1016] border border-[#262E3D] rounded overflow-y-auto space-y-0.5 ${maxHeightClass}`}
+        className={`p-1.5 bg-canvas border border-hairline rounded overflow-y-auto space-y-0.5 ${maxHeightClass}`}
       >
         <button
           type="button"
           onClick={() => onChange('')}
           className={`w-full flex items-center justify-between gap-2 px-2 py-1 rounded border text-left transition-colors cursor-pointer ${
             isRootSelected
-              ? 'bg-[#1D2535] border-[#4CC2FF]/55 text-white font-medium'
-              : 'border-transparent text-[#9AA7BC] hover:bg-[#161C28] hover:text-white'
+              ? 'bg-hover border-accent/55 text-strong font-medium'
+              : 'border-transparent text-muted hover:bg-elevated hover:text-strong'
           }`}
         >
           <span className="flex items-center gap-1.5 min-w-0">
-            <Home className="w-3.5 h-3.5 text-[#8B98AD] shrink-0" />
+            <Home className="w-3.5 h-3.5 text-subtle shrink-0" />
             <span className="truncate">{rootLabel}</span>
           </span>
-          {isRootSelected && <Check className="w-3.5 h-3.5 text-[#4CC2FF] shrink-0" />}
+          {isRootSelected && <Check className="w-3.5 h-3.5 text-accent shrink-0" />}
         </button>
 
         {visibleFolders.length > 0 && (

@@ -1107,9 +1107,35 @@ pub fn run() {
         .setup(move |app| {
             mcp_for_setup.attach_app_handle(app.handle().clone());
             spawn_single_instance_listener(windows_session_id, app.handle().clone());
-            if use_native_titlebar {
-                if let Some(win) = app.get_webview_window("main") {
+            if let Some(win) = app.get_webview_window("main") {
+                if use_native_titlebar {
                     let _ = win.set_decorations(true);
+                }
+                // Sfondo mostrato prima che l'interfaccia sia pronta, secondo il tema di Windows
+                let background = match win.theme() {
+                    Ok(tauri::Theme::Light) => tauri::window::Color(255, 255, 255, 255),
+                    _ => tauri::window::Color(13, 16, 22, 255),
+                };
+                let _ = win.set_background_color(Some(background));
+
+                #[cfg(windows)]
+                if let Ok(hwnd) = win.hwnd() {
+                    use platform::window_icon;
+                    let hwnd = hwnd.0 as isize;
+                    window_icon::follow_taskbar_theme(hwnd);
+                    win.on_window_event(move |event| match event {
+                        // Windows avvisa mentre sta ancora scrivendo le preferenze
+                        tauri::WindowEvent::ThemeChanged(_) => {
+                            std::thread::spawn(move || {
+                                std::thread::sleep(std::time::Duration::from_millis(500));
+                                window_icon::follow_taskbar_theme(hwnd);
+                            });
+                        }
+                        tauri::WindowEvent::Focused(true) => {
+                            window_icon::follow_taskbar_theme(hwnd)
+                        }
+                        _ => {}
+                    });
                 }
             }
             Ok(())

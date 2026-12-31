@@ -87,10 +87,10 @@ function TmuxInteractiveScreen({
   }, [onDetach]);
 
   return (
-    <div className="flex flex-col h-full bg-[#090C11] font-mono text-xs text-[#D8E1EB] select-text">
-      <div className="flex items-center justify-between px-3 py-1.5 bg-[#121721] border-b border-[#262E3D] text-[11px] text-[#9AA7BC]">
+    <div className="flex flex-col h-full bg-terminal font-mono text-xs text-fg select-text">
+      <div className="flex items-center justify-between px-3 py-1.5 bg-surface border-b border-hairline text-[11px] text-muted">
         <div className="flex items-center gap-2 truncate">
-          <span className="text-[#4ADE80] font-semibold">tmux 3.4</span>
+          <span className="text-success font-semibold">tmux 3.4</span>
           <span aria-hidden="true">·</span>
           <span>Alternate Screen (1049h)</span>
           <span aria-hidden="true">·</span>
@@ -105,14 +105,14 @@ function TmuxInteractiveScreen({
               navigator.clipboard?.writeText(`tmux attach -t ops@${session.name}`).catch(() => {});
               onNotify('Testo copiato via sequenza OSC 52 negli appunti Windows.');
             }}
-            className="px-2 py-0.5 text-[11px] text-[#C9D4E3] hover:text-white bg-[#1C222E] border border-[#2C3547] rounded whitespace-nowrap"
+            className="px-2 py-0.5 text-[11px] text-soft hover:text-strong bg-elevated border border-line rounded whitespace-nowrap"
           >
             Test OSC 52
           </button>
           <button
             type="button"
             onClick={onDetach}
-            className="px-2 py-0.5 text-[11px] text-[#0D1016] bg-[#4CC2FF] hover:bg-[#70D0FF] font-semibold rounded whitespace-nowrap"
+            className="px-2 py-0.5 text-[11px] text-on-accent bg-accent hover:bg-accent-strong font-semibold rounded whitespace-nowrap"
           >
             Detach (Esc)
           </button>
@@ -121,26 +121,26 @@ function TmuxInteractiveScreen({
 
       <div className="flex-1 min-h-0 overflow-hidden">
         {activeWin === 0 && (
-          <div className="grid grid-cols-2 h-full divide-x divide-[#2D3B4E]">
+          <div className="grid grid-cols-2 h-full divide-x divide-line">
             <div
               onClick={() => setActiveSubPane(0)}
               className={`p-3 overflow-auto cursor-pointer ${
-                activeSubPane === 0 ? 'bg-[#0A0E15]' : 'bg-[#080B10]'
+                activeSubPane === 0 ? 'bg-terminal' : 'bg-terminal'
               }`}
             >
-              <div className="text-[#4CC2FF] mb-1">
+              <div className="text-accent mb-1">
                 {session.username}@{session.name}:~$ git status
               </div>
-              <div className="text-[#4ADE80]">On branch main</div>
-              <div className="text-[#9AA7BC] mb-3">
+              <div className="text-success">On branch main</div>
+              <div className="text-muted mb-3">
                 Your branch is up to date with &apos;origin/main&apos;.
               </div>
-              <div className="text-[#4CC2FF] mb-1">
+              <div className="text-accent mb-1">
                 {session.username}@{session.name}:~$ echo $TERM &amp;&amp; echo $COLORTERM
               </div>
               <div>tmux-256color</div>
-              <div className="text-[#4ADE80] mb-3">truecolor</div>
-              <div className="text-[#7D8A9E]">
+              <div className="text-success mb-3">truecolor</div>
+              <div className="text-subtle">
                 # Click su un pannello o sulla barra tmux in basso per testare il mouse SGR 1006.
               </div>
             </div>
@@ -148,22 +148,22 @@ function TmuxInteractiveScreen({
             <div
               onClick={() => setActiveSubPane(1)}
               className={`p-3 overflow-auto cursor-pointer ${
-                activeSubPane === 1 ? 'bg-[#0A0E15]' : 'bg-[#080B10]'
+                activeSubPane === 1 ? 'bg-terminal' : 'bg-terminal'
               }`}
             >
-              <div className="text-[#4CC2FF] mb-1">
+              <div className="text-accent mb-1">
                 {session.username}@{session.name}:~$ tail -f /var/log/nginx-error.log
               </div>
-              <div className="text-[#9AA7BC]">
+              <div className="text-muted">
                 2026/12/21 05:12:08 [notice] worker process 1482 ready
               </div>
-              <div className="text-[#FBBF24]">
+              <div className="text-warning">
                 2026/12/21 05:18:44 [warn] upstream response buffered to temp file
               </div>
-              <div className="text-[#4ADE80]">
+              <div className="text-success">
                 2026/12/21 05:24:11 [notice] TLS 1.3 handshake 4.2ms p95
               </div>
-              <div className="text-[#9AA7BC]">
+              <div className="text-muted">
                 2026/12/21 05:31:02 [notice] healthcheck /healthz 200 OK
               </div>
             </div>
@@ -172,20 +172,20 @@ function TmuxInteractiveScreen({
 
         {activeWin === 1 && (
           <div className="p-3 h-full overflow-auto space-y-1">
-            <div className="text-[#4CC2FF]">journalctl -u core-api.service -n 8 --no-pager</div>
-            <div className="text-[#9AA7BC]">Dec 21 05:14:02 {session.name} core-api[2904]: listening on 127.0.0.1:8080</div>
-            <div className="text-[#4ADE80]">Dec 21 05:16:19 {session.name} core-api[2904]: postgres pool warm (16/32 conns)</div>
-            <div className="text-[#D8E1EB]">Dec 21 05:22:41 {session.name} core-api[2904]: GET /v2/deployments 200 11ms</div>
-            <div className="text-[#D8E1EB]">Dec 21 05:29:03 {session.name} core-api[2904]: POST /v2/sync-keys 201 19ms</div>
+            <div className="text-accent">journalctl -u core-api.service -n 8 --no-pager</div>
+            <div className="text-muted">Dec 21 05:14:02 {session.name} core-api[2904]: listening on 127.0.0.1:8080</div>
+            <div className="text-success">Dec 21 05:16:19 {session.name} core-api[2904]: postgres pool warm (16/32 conns)</div>
+            <div className="text-fg">Dec 21 05:22:41 {session.name} core-api[2904]: GET /v2/deployments 200 11ms</div>
+            <div className="text-fg">Dec 21 05:29:03 {session.name} core-api[2904]: POST /v2/sync-keys 201 19ms</div>
           </div>
         )}
 
         {activeWin === 2 && (
           <div className="p-3 h-full overflow-auto space-y-2">
-            <div className="text-[#4ADE80]">
+            <div className="text-success">
               CPU [||||||||          28.4%]    Mem [|||||||||||       4.82G/16.0G]    Tasks: 94, 1 running
             </div>
-            <div className="grid grid-cols-5 text-[#9AA7BC] border-b border-[#262E3D] pb-1">
+            <div className="grid grid-cols-5 text-muted border-b border-hairline pb-1">
               <span>PID</span>
               <span>USER</span>
               <span className="text-right">CPU%</span>
@@ -199,7 +199,7 @@ function TmuxInteractiveScreen({
               ['8841', session.username, '0.1', '0.2', 'tmux attach -t ops'],
             ].map((row) => (
               <div key={row[0]} className="grid grid-cols-5 tabular-nums">
-                <span className="text-[#4CC2FF]">{row[0]}</span>
+                <span className="text-accent">{row[0]}</span>
                 <span>{row[1]}</span>
                 <span className="text-right">{row[2]}</span>
                 <span className="text-right">{row[3]}</span>
@@ -211,9 +211,9 @@ function TmuxInteractiveScreen({
       </div>
 
       {/* Authentic tmux bottom green status bar (clickable windows!) */}
-      <div className="flex items-center justify-between px-2 py-1 bg-[#16A34A] text-[#051B0D] font-semibold text-[11px] shrink-0">
+      <div className="flex items-center justify-between px-2 py-1 bg-[#16A34A] text-on-accent font-semibold text-[11px] shrink-0">
         <div className="flex items-center gap-1">
-          <span className="px-1.5 bg-[#051B0D] text-[#4ADE80] rounded-xs">[ops]</span>
+          <span className="px-1.5 bg-success-soft text-success rounded-xs">[ops]</span>
           {([
             [0, '0:zsh*'],
             [1, '1:logs-'],
@@ -225,8 +225,8 @@ function TmuxInteractiveScreen({
               onClick={() => setActiveWin(idx)}
               className={`px-2 py-0.5 rounded-xs cursor-pointer ${
                 activeWin === idx
-                  ? 'bg-[#051B0D] text-white'
-                  : 'hover:bg-[#15803D] text-[#051B0D]'
+                  ? 'bg-success-soft text-strong'
+                  : 'hover:bg-[#15803D] text-on-accent'
               }`}
             >
               {label}
@@ -293,19 +293,19 @@ function TextualInteractiveScreen({
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#0B1020] font-mono text-xs text-[#E2E8F0]">
+    <div className="flex flex-col h-full bg-canvas font-mono text-xs text-fg">
       {/* Textual Header Widget */}
       <div className="flex items-center justify-between px-3 py-1.5 bg-[#1D4ED8] text-white shrink-0">
         <div className="flex items-center gap-2 truncate">
           <span className="font-semibold">Cluster Inspector</span>
-          <span className="text-[#BFDBFE]">· Python Textual 1.0 · {session.name}</span>
+          <span className="text-accent">· Python Textual 1.0 · {session.name}</span>
         </div>
         <div className="flex items-center gap-2 shrink-0 text-[11px]">
-          <span className="text-[#DBEAFE]">TrueColor 24-bit</span>
+          <span className="text-accent">TrueColor 24-bit</span>
           <button
             type="button"
             onClick={onQuit}
-            className="px-2 py-0.5 bg-[#0F172A] hover:bg-[#1E293B] text-white rounded-xs cursor-pointer"
+            className="px-2 py-0.5 bg-surface hover:bg-hover text-strong rounded-xs cursor-pointer"
           >
             Esci (Esc)
           </button>
@@ -313,7 +313,7 @@ function TextualInteractiveScreen({
       </div>
 
       {/* Textual TabbedContent Bar */}
-      <div className="flex items-center gap-1 px-3 pt-2 bg-[#11182C] border-b border-[#243252] shrink-0">
+      <div className="flex items-center gap-1 px-3 pt-2 bg-elevated border-b border-line shrink-0">
         {([
           ['services', '1. Servizi (DataTable)'],
           ['logs', '2. Stream Log'],
@@ -325,8 +325,8 @@ function TextualInteractiveScreen({
             onClick={() => setActiveTab(key)}
             className={`px-3 py-1.5 text-[11px] border-t border-x rounded-t-xs cursor-pointer whitespace-nowrap ${
               activeTab === key
-                ? 'bg-[#0B1020] border-[#38BDF8] text-[#38BDF8] font-semibold'
-                : 'bg-[#172038] border-[#243252] text-[#94A3B8] hover:text-white'
+                ? 'bg-canvas border-accent text-info font-semibold'
+                : 'bg-hover border-line text-muted hover:text-strong'
             }`}
           >
             {label}
@@ -344,7 +344,7 @@ function TextualInteractiveScreen({
                 value={filterText}
                 onChange={(e) => setFilterText(e.target.value)}
                 placeholder="Filtra DataTable Textual (es. api, worker)..."
-                className="w-64 px-2.5 py-1 bg-[#141D35] border border-[#2D4068] text-[#E2E8F0] placeholder-[#64748B] rounded-xs text-xs"
+                className="w-64 px-2.5 py-1 bg-elevated border border-line text-fg placeholder-faint rounded-xs text-xs"
               />
               <div className="flex items-center gap-2">
                 <button
@@ -363,15 +363,15 @@ function TextualInteractiveScreen({
                       .catch(() => {});
                     onNotify('Stato servizio copiato negli appunti via OSC 52.');
                   }}
-                  className="px-3 py-1 bg-[#1E293B] hover:bg-[#334155] border border-[#334155] text-[#E2E8F0] rounded-xs cursor-pointer whitespace-nowrap"
+                  className="px-3 py-1 bg-hover hover:bg-selected border border-line text-fg rounded-xs cursor-pointer whitespace-nowrap"
                 >
                   Copia OSC 52
                 </button>
               </div>
             </div>
 
-            <div className="border border-[#243252] bg-[#0E1529]">
-              <div className="grid grid-cols-5 px-3 py-1.5 bg-[#16213E] text-[#93C5FD] border-b border-[#243252]">
+            <div className="border border-line bg-surface">
+              <div className="grid grid-cols-5 px-3 py-1.5 bg-hover text-accent border-b border-line">
                 <span>Servizio</span>
                 <span className="text-right">Porta</span>
                 <span className="pl-4">Stato</span>
@@ -383,17 +383,17 @@ function TextualInteractiveScreen({
                   key={svc.id}
                   type="button"
                   onClick={() => setSelectedId(svc.id)}
-                  className={`w-full grid grid-cols-5 px-3 py-1.5 text-left tabular-nums cursor-pointer border-b border-[#1A2542] last:border-b-0 ${
+                  className={`w-full grid grid-cols-5 px-3 py-1.5 text-left tabular-nums cursor-pointer border-b border-hairline last:border-b-0 ${
                     selectedId === svc.id
-                      ? 'bg-[#1D355E] text-white'
-                      : 'hover:bg-[#131C36] text-[#CBD5E1]'
+                      ? 'bg-selected text-strong'
+                      : 'hover:bg-elevated text-soft'
                   }`}
                 >
                   <span className="font-medium">{svc.name}</span>
-                  <span className="text-right text-[#7DD3FC]">{svc.port}</span>
+                  <span className="text-right text-info">{svc.port}</span>
                   <span
                     className={`pl-4 ${
-                      svc.state === 'Attivo' ? 'text-[#4ADE80]' : 'text-[#FBBF24]'
+                      svc.state === 'Attivo' ? 'text-success' : 'text-warning'
                     }`}
                   >
                     {svc.state}
@@ -407,18 +407,18 @@ function TextualInteractiveScreen({
         )}
 
         {activeTab === 'logs' && (
-          <div className="border border-[#243252] bg-[#090D1A] p-3 space-y-1">
-            <div className="text-[#38BDF8]">[Textual RichLog Widget · DEC Mode 2026 Synchronized Output]</div>
-            <div className="text-[#4ADE80]">05:30:11 INFO  core-api      HTTP/2 connection pool ready</div>
-            <div className="text-[#CBD5E1]">05:30:14 INFO  postgresql-16 checkpoint complete (0.14s)</div>
-            <div className="text-[#FBBF24]">05:30:22 WARN  queue-worker  retry batch #412 (backoff 200ms)</div>
-            <div className="text-[#4ADE80]">05:30:25 INFO  queue-worker  batch #412 processed in 18.4ms</div>
+          <div className="border border-line bg-canvas p-3 space-y-1">
+            <div className="text-info">[Textual RichLog Widget · DEC Mode 2026 Synchronized Output]</div>
+            <div className="text-success">05:30:11 INFO  core-api      HTTP/2 connection pool ready</div>
+            <div className="text-soft">05:30:14 INFO  postgresql-16 checkpoint complete (0.14s)</div>
+            <div className="text-warning">05:30:22 WARN  queue-worker  retry batch #412 (backoff 200ms)</div>
+            <div className="text-success">05:30:25 INFO  queue-worker  batch #412 processed in 18.4ms</div>
           </div>
         )}
 
         {activeTab === 'pty' && (
-          <div className="border border-[#243252] bg-[#0E1529] p-3 space-y-1.5">
-            <div className="text-[#38BDF8] font-semibold">Parametri negoziati da Connsole (russh)</div>
+          <div className="border border-line bg-surface p-3 space-y-1.5">
+            <div className="text-info font-semibold">Parametri negoziati da Connsole (russh)</div>
             <div>TERM = {session.termType}</div>
             <div>COLORTERM = {session.trueColor ? 'truecolor (24-bit RGB)' : '256color'}</div>
             <div>Mouse Tracking = SGR 1006 + Any-Event 1003 + Focus 1004</div>
@@ -429,11 +429,11 @@ function TextualInteractiveScreen({
       </div>
 
       {/* Textual Footer Keybindings Bar */}
-      <div className="flex items-center justify-between px-3 py-1 bg-[#16213E] border-t border-[#243252] text-[11px] text-[#94A3B8] shrink-0">
+      <div className="flex items-center justify-between px-3 py-1 bg-hover border-t border-line text-[11px] text-muted shrink-0">
         <div className="flex items-center gap-4">
-          <span><strong className="text-[#38BDF8]">Click</strong> Seleziona widget</span>
-          <span><strong className="text-[#38BDF8]">Esc</strong> Esci da Textual</span>
-          <span><strong className="text-[#38BDF8]">Shift+Drag</strong> Selezione testo locale</span>
+          <span><strong className="text-info">Click</strong> Seleziona widget</span>
+          <span><strong className="text-info">Esc</strong> Esci da Textual</span>
+          <span><strong className="text-info">Shift+Drag</strong> Selezione testo locale</span>
         </div>
         <span>DEC 2026</span>
       </div>
@@ -550,15 +550,16 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
 
   return (
     <div
+      data-theme={themeSpec.isLight ? 'light' : 'dark'}
       onMouseDown={onFocus}
-      className={`flex flex-col h-full min-h-0 ${themeSpec.bgClass} border border-[#262E3D] overflow-hidden ${
+      className={`flex flex-col h-full min-h-0 ${themeSpec.bgClass} border border-hairline overflow-hidden ${
         joinedToTab ? 'border-t-0 rounded-b-md' : 'rounded-md'
       }`}
       style={isActive ? { borderColor: accentColor } : undefined}
     >
       {/* Clean single-line Pane Header */}
       <div
-        className={`flex items-center justify-between gap-2 px-3 py-1.5 ${themeSpec.headerBgClass} border-b border-[#262E3D] shrink-0`}
+        className={`flex items-center justify-between gap-2 px-3 py-1.5 ${themeSpec.headerBgClass} border-b border-hairline shrink-0`}
       >
         <div className="flex items-center gap-2 min-w-0 text-xs">
           {multiExecEnabled && (
@@ -569,12 +570,12 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
                 onToggleMultiExecTarget();
               }}
               title="Includi pannello in Multi-Exec"
-              className="text-[#4CC2FF] hover:text-[#70D0FF] shrink-0 cursor-pointer"
+              className="text-accent hover:text-accent-strong shrink-0 cursor-pointer"
             >
               {pane.multiExecSelected ? (
                 <CheckSquare className="w-3.5 h-3.5" />
               ) : (
-                <Square className="w-3.5 h-3.5 text-[#6E7C91]" />
+                <Square className="w-3.5 h-3.5 text-faint" />
               )}
             </button>
           )}
@@ -582,22 +583,22 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
             title={`Tema: ${themeSpec.name}${themeSourceLabel ? ` (${themeSourceLabel})` : ''}`}
             className={`w-2 h-2 rounded-xs shrink-0 ${themeSpec.swatchClasses[1]}`}
           />
-          <span className="font-medium text-[#E6EDF3] truncate">{session.name}</span>
-          <span className="text-[#566378]" aria-hidden="true">·</span>
-          <span className="text-[#8B98AD] font-mono text-[11px] truncate">
+          <span className="font-medium text-strong truncate">{session.name}</span>
+          <span className="text-faint" aria-hidden="true">·</span>
+          <span className="text-subtle font-mono text-[11px] truncate">
             {session.protocol.toUpperCase()} {session.host}
             {session.port > 0 ? `:${session.port}` : ''}
           </span>
           {bastionSession && (
             <>
-              <span className="text-[#566378]" aria-hidden="true">·</span>
+              <span className="text-faint" aria-hidden="true">·</span>
               <span
                 title={
                   bastionSourceLabel
                     ? `Bastion / Jump Host (${bastionSourceLabel}): ${bastionSession.username}@${bastionSession.host}`
                     : `Bastion / Jump Host: ${bastionSession.username}@${bastionSession.host}`
                 }
-                className="text-[#FBBF24] font-mono text-[11px] truncate"
+                className="text-warning font-mono text-[11px] truncate"
               >
                 via {bastionSession.name}
               </span>
@@ -605,14 +606,14 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
           )}
           {!bastionSession && autoTunnel && (
             <>
-              <span className="text-[#566378]" aria-hidden="true">·</span>
+              <span className="text-faint" aria-hidden="true">·</span>
               <span
                 title={
                   autoTunnelSourceLabel
                     ? `Tunnel automatico (${autoTunnelSourceLabel})`
                     : 'Tunnel automatico'
                 }
-                className="text-[#FBBF24] font-mono text-[11px] truncate"
+                className="text-warning font-mono text-[11px] truncate"
               >
                 via {autoTunnel.name}
               </span>
@@ -620,14 +621,14 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
           )}
           {useNativeConpty && (
             <>
-              <span className="text-[#566378]" aria-hidden="true">·</span>
+              <span className="text-faint" aria-hidden="true">·</span>
               <span
                 title={
                   citrixRdshMode
                     ? 'Renderer adattivo Citrix/RDSH (Canvas/DOM 30fps)'
                     : 'Renderer hardware WebGL (60fps)'
                 }
-                className="text-[#4CC2FF] font-mono text-[11px] whitespace-nowrap"
+                className="text-accent font-mono text-[11px] whitespace-nowrap"
               >
                 {nativeBackendLabel ||
                   (session.protocol === 'ssh' ? 'ssh:russh' : `conpty:${session.protocol}`)}{' '}
@@ -635,10 +636,10 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
               </span>
               {inAlternateBuffer && (
                 <>
-                  <span className="text-[#566378]" aria-hidden="true">·</span>
+                  <span className="text-faint" aria-hidden="true">·</span>
                   <span
                     title="Alternate Screen (CSI ?1049h) attivo: sincronizzazione SFTP OSC 7 in pausa automatica"
-                    className="text-[#4ADE80] text-[11px] font-medium whitespace-nowrap"
+                    className="text-success text-[11px] font-medium whitespace-nowrap"
                   >
                     TUI · SFTP in pausa
                   </span>
@@ -648,8 +649,8 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
           )}
           {!useNativeConpty && pane.activeTuiMode && (
             <>
-              <span className="text-[#566378]" aria-hidden="true">·</span>
-              <span className="text-[#4ADE80] text-[11px] font-medium whitespace-nowrap">
+              <span className="text-faint" aria-hidden="true">·</span>
+              <span className="text-success text-[11px] font-medium whitespace-nowrap">
                 {pane.activeTuiMode === 'tmux' ? 'tmux attivo' : 'Textual TUI'}
               </span>
             </>
@@ -662,7 +663,7 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
               type="button"
               onClick={() => xtermRef.current?.reconnect()}
               title="Riconnetti sessione SSH"
-              className="p-1 rounded text-[#8B98AD] hover:text-[#4CC2FF] hover:bg-[#232B3A] cursor-pointer"
+              className="p-1 rounded text-subtle hover:text-accent hover:bg-hover cursor-pointer"
             >
               <RotateCw className="w-3.5 h-3.5" />
             </button>
@@ -674,8 +675,8 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
               setSearchQuery('');
             }}
             title="Cerca nel buffer terminale"
-            className={`p-1 rounded hover:bg-[#232B3A] cursor-pointer ${
-              searchOpen ? 'text-[#4CC2FF] bg-[#1C222E]' : 'text-[#8B98AD] hover:text-[#E6EDF3]'
+            className={`p-1 rounded hover:bg-hover cursor-pointer ${
+              searchOpen ? 'text-accent bg-elevated' : 'text-subtle hover:text-strong'
             }`}
           >
             <Search className="w-3.5 h-3.5" />
@@ -685,7 +686,7 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
 
       {/* Inline Search Bar */}
       {searchOpen && (useNativeConpty || !pane.activeTuiMode) && (
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#12161F] border-b border-[#262E3D] shrink-0">
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-surface border-b border-hairline shrink-0">
           <input
             type="text"
             value={searchQuery}
@@ -722,7 +723,7 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
                 ? 'Cerca nel terminale xterm.js (Invio / Shift+Invio)...'
                 : 'Filtra righe nel buffer...'
             }
-            className="flex-1 bg-[#0A0D12] border border-[#262E3D] rounded px-2.5 py-1 text-xs text-[#E6EDF3] placeholder-[#6E7C91]"
+            className="flex-1 bg-terminal border border-hairline rounded px-2.5 py-1 text-xs text-strong placeholder-faint"
             autoFocus
           />
           {useNativeConpty ? (
@@ -730,20 +731,20 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
               <button
                 type="button"
                 onClick={() => xtermRef.current?.findPrevious(searchQuery)}
-                className="px-2 py-0.5 text-[11px] text-[#C9D4E3] hover:text-white bg-[#1C222E] border border-[#2C3547] rounded cursor-pointer"
+                className="px-2 py-0.5 text-[11px] text-soft hover:text-strong bg-elevated border border-line rounded cursor-pointer"
               >
                 Prec
               </button>
               <button
                 type="button"
                 onClick={() => xtermRef.current?.findNext(searchQuery)}
-                className="px-2 py-0.5 text-[11px] text-[#C9D4E3] hover:text-white bg-[#1C222E] border border-[#2C3547] rounded cursor-pointer"
+                className="px-2 py-0.5 text-[11px] text-soft hover:text-strong bg-elevated border border-line rounded cursor-pointer"
               >
                 Succ
               </button>
             </div>
           ) : (
-            <span className="text-[11px] font-mono text-[#8B98AD] tabular-nums whitespace-nowrap">
+            <span className="text-[11px] font-mono text-subtle tabular-nums whitespace-nowrap">
               {visibleLines.length} righe
             </span>
           )}
@@ -757,7 +758,7 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
                 xtermRef.current?.focus();
               }
             }}
-            className="text-xs text-[#8B98AD] hover:text-white cursor-pointer"
+            className="text-xs text-subtle hover:text-strong cursor-pointer"
           >
             Chiudi
           </button>
@@ -839,7 +840,7 @@ export const TerminalPaneView: React.FC<TerminalPaneViewProps> = ({
               autoComplete="off"
               aria-label={`Comando terminale per ${session.name}`}
               placeholder="Digita un comando (es. help, ls -la, cd /etc/nginx, tmux, textual-demo)"
-              className="flex-1 bg-transparent border-none outline-none focus:outline-none text-[#E6EDF3] placeholder-[#5A677C] font-mono text-[13px]"
+              className="flex-1 bg-transparent border-none outline-none focus:outline-none text-strong placeholder-faint font-mono text-[13px]"
             />
           </form>
         </div>

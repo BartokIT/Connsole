@@ -106,16 +106,16 @@ export const SplitSessionModal: React.FC<SplitSessionModalProps> = ({
           onSelectSession(sess);
           onClose();
         }}
-        className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded text-left hover:bg-[#1E2636] border border-transparent hover:border-[#2E3A50] transition-colors cursor-pointer"
+        className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded text-left hover:bg-hover border border-transparent hover:border-line transition-colors cursor-pointer"
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             {sess.protocol === 'ssh' ? (
-              <Server className="w-3.5 h-3.5 text-[#4CC2FF] shrink-0" />
+              <Server className="w-3.5 h-3.5 text-accent shrink-0" />
             ) : (
-              <Terminal className="w-3.5 h-3.5 text-[#9AA7BC] shrink-0" />
+              <Terminal className="w-3.5 h-3.5 text-muted shrink-0" />
             )}
-            <span className="text-xs font-medium text-[#E6EDF3] truncate">
+            <span className="text-xs font-medium text-strong truncate">
               {sess.name}
             </span>
             <span
@@ -124,17 +124,17 @@ export const SplitSessionModal: React.FC<SplitSessionModalProps> = ({
             />
             {resolvedTunnel && (
               <span title={`Tunnel automatico: ${resolvedTunnel.name}`} className="shrink-0">
-                <Link2 className="w-3 h-3 text-[#FBBF24]" />
+                <Link2 className="w-3 h-3 text-warning" />
               </span>
             )}
           </div>
-          <div className="pl-5 text-[11px] font-mono text-[#7D8A9E] truncate">
+          <div className="pl-5 text-[11px] font-mono text-subtle truncate">
             {sess.protocol.toUpperCase()} · {sess.host}
             {sess.port > 0 ? `:${sess.port}` : ''}
             {resolvedTunnel ? ` · via ${resolvedTunnel.name}` : ''}
           </div>
         </div>
-        <span className="text-[11px] text-[#4CC2FF] font-medium shrink-0">
+        <span className="text-[11px] text-accent font-medium shrink-0">
           Affianca
         </span>
       </button>
@@ -154,11 +154,11 @@ export const SplitSessionModal: React.FC<SplitSessionModalProps> = ({
       <>
         {childFolders.map((folder) => (
           <div key={folder.id} className="space-y-0.5">
-            <div className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium text-[#8B98AD]">
-              <FolderOpen className="w-3.5 h-3.5 text-[#4CC2FF]/80 shrink-0" />
+            <div className="flex items-center gap-1.5 px-2 py-1 text-[11px] font-medium text-subtle">
+              <FolderOpen className="w-3.5 h-3.5 text-accent/80 shrink-0" />
               <span className="truncate">{folder.name}</span>
             </div>
-            <div className="ml-3 pl-2 border-l border-[#242E42] space-y-0.5">
+            <div className="ml-3 pl-2 border-l border-hairline space-y-0.5">
               {renderBranch(folder.id)}
             </div>
           </div>
@@ -170,15 +170,15 @@ export const SplitSessionModal: React.FC<SplitSessionModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-md max-h-[85vh] flex flex-col bg-[#151922] border border-[#2D374B] rounded-lg overflow-hidden shadow-2xl">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[#262E3D] shrink-0">
+      <div className="w-full max-w-md max-h-[85vh] flex flex-col bg-surface border border-line rounded-lg overflow-hidden shadow-2xl">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-hairline shrink-0">
           <div className="flex items-center gap-2">
             {direction === 'split-vertical' ? (
-              <Columns2 className="w-4 h-4 text-[#4CC2FF]" />
+              <Columns2 className="w-4 h-4 text-accent" />
             ) : (
-              <Rows2 className="w-4 h-4 text-[#4CC2FF]" />
+              <Rows2 className="w-4 h-4 text-accent" />
             )}
-            <h2 className="text-sm font-semibold text-[#E6EDF3]">
+            <h2 className="text-sm font-semibold text-strong">
               {direction === 'split-vertical'
                 ? 'Split Destra · Scegli sessione'
                 : 'Split Sotto · Scegli sessione'}
@@ -187,53 +187,53 @@ export const SplitSessionModal: React.FC<SplitSessionModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1 text-[#8B98AD] hover:text-white rounded cursor-pointer"
+            className="p-1 text-subtle hover:text-strong rounded cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-3 border-b border-[#262E3D] space-y-2.5 shrink-0">
+        <div className="p-3 border-b border-hairline space-y-2.5 shrink-0">
           <button
             type="button"
             onClick={() => {
               onSelectSession(currentSession);
               onClose();
             }}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-[#1A2333] hover:bg-[#222F45] border border-[#4CC2FF]/45 rounded text-left cursor-pointer"
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 bg-hover hover:bg-selected border border-accent/45 rounded text-left cursor-pointer"
           >
             <div className="flex items-center gap-2 min-w-0">
-              <Copy className="w-3.5 h-3.5 text-[#4CC2FF] shrink-0" />
+              <Copy className="w-3.5 h-3.5 text-accent shrink-0" />
               <div className="min-w-0">
-                <div className="text-xs font-medium text-white truncate">
+                <div className="text-xs font-medium text-strong truncate">
                   Duplica sessione corrente: {currentSession.name}
                 </div>
-                <div className="text-[11px] font-mono text-[#8B98AD] truncate">
+                <div className="text-[11px] font-mono text-subtle truncate">
                   {currentSession.protocol.toUpperCase()} · {currentSession.host}
                 </div>
               </div>
             </div>
-            <span className="text-[11px] font-medium text-[#4CC2FF] shrink-0">
+            <span className="text-[11px] font-medium text-accent shrink-0">
               Duplica
             </span>
           </button>
 
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-[#6E7C91] absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-3.5 h-3.5 text-faint absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Oppure scegli un'altra sessione da affiancare..."
               autoFocus
-              className="w-full pl-8 pr-3 py-1.5 bg-[#0D1016] border border-[#262E3D] rounded text-xs text-[#E6EDF3] placeholder-[#6E7C91]"
+              className="w-full pl-8 pr-3 py-1.5 bg-canvas border border-hairline rounded text-xs text-strong placeholder-faint"
             />
           </div>
         </div>
 
         <div className="flex-1 overflow-y-auto p-2.5 space-y-1">
           {matchingSessionIds.size === 0 ? (
-            <div className="p-4 text-center text-xs text-[#8B98AD]">
+            <div className="p-4 text-center text-xs text-subtle">
               Nessuna sessione trovata per &quot;{query}&quot;.
             </div>
           ) : (

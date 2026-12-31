@@ -33,6 +33,9 @@ import {
 } from './components/Modals';
 import { ResizableSplitPanes } from './components/ResizableSplitPanes';
 import { SessionsYamlModal } from './components/SessionsYamlModal';
+import { WindowControls, useCustomTitlebar } from './components/WindowControls';
+import { setAppThemeMode, useAppTheme } from './lib/appTheme';
+import { ConnsoleLogo } from './components/ConnsoleLogo';
 import { SettingsModal, SettingsTab } from './components/SettingsModal';
 import { SidebarPanel } from './components/SidebarPanel';
 import { SplitSessionModal } from './components/SplitSessionModal';
@@ -241,6 +244,9 @@ function loadStored<T>(key: string, fallback: T): T {
 }
 
 export default function App() {
+  // Ridisegna l'app, terminali compresi, quando cambia il tema
+  useAppTheme();
+  const customTitlebar = useCustomTitlebar();
   const [topView, setTopView] = useState<AppTopView>('prototype');
   const [blueprintSection, setBlueprintSection] =
     useState<BlueprintSectionId>('architecture');
@@ -370,6 +376,10 @@ export default function App() {
     direction: 'split-vertical' | 'split-horizontal';
     currentSession: SessionProfile;
   } | null>(null);
+  useEffect(() => {
+    setAppThemeMode(appSettings.appTheme);
+  }, [appSettings.appTheme]);
+
   // Sessione Citrix/RDSH rilevata all'avvio; conta solo con l'impostazione "Automatica"
   const [citrixDetected, setCitrixDetected] = useState(false);
   const citrixModeActive =
@@ -2857,10 +2867,11 @@ export default function App() {
 
   return (
     <div
-      className={`h-screen flex flex-col bg-[#0D1016] text-[#E6EDF3] overflow-hidden ${
+      className={`h-screen flex flex-col bg-canvas text-strong overflow-hidden ${
         envProfile.citrixRdshMode ? 'citrix-mode' : ''
       }`}
     >
+      {customTitlebar && <WindowControls />}
       {/* MAIN WORKSPACE */}
       {topView === 'blueprint' && (
         <BlueprintView
@@ -3113,10 +3124,13 @@ export default function App() {
           )}
 
           {/* RIGHT WORKSPACE: WINDOWS 11 TABS + TOOLBAR + SPLIT TERMINALS */}
-          <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#0D1016]">
+          <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-canvas">
             {/* Windows 11 Terminal Tab Strip */}
             <div
-              className="relative flex items-end justify-between gap-1.5 px-2.5 pt-1 bg-[#0A0D13] border-b border-[#2D384D] shrink-0"
+              data-tauri-drag-region
+              className={`relative flex items-end justify-between gap-1.5 pl-2.5 ${
+                customTitlebar ? 'pr-[164px]' : 'pr-2.5'
+              } pt-1 bg-terminal border-b border-line shrink-0`}
               style={
                 activeFrameColor
                   ? { borderBottomColor: isTerminalJoinedToTab ? 'transparent' : activeFrameColor }
@@ -3135,12 +3149,13 @@ export default function App() {
                 type="button"
                 onClick={() => setSidebarOpen((v) => !v)}
                 title={sidebarOpen ? 'Nascondi pannello laterale' : 'Mostra pannello laterale'}
-                className="p-2 mb-1.5 text-[#A8B5C8] hover:text-white hover:bg-[#1C2434] rounded cursor-pointer shrink-0"
+                className="p-2 mb-1.5 text-muted hover:text-strong hover:bg-hover rounded cursor-pointer shrink-0"
               >
                 <PanelLeft className="w-4 h-4" />
               </button>
 
               <div
+                data-tauri-drag-region
                 className="tab-strip-scroll flex-1 min-w-0 -mb-px overflow-x-auto overflow-y-hidden"
                 onWheel={(e) => {
                   if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
@@ -3170,7 +3185,7 @@ export default function App() {
                         borderLeftColor: currentFrameColor,
                         borderRightColor: currentFrameColor,
                         // Sfondo opaco: il tab copre la linea sottostante e si fonde col terminale
-                        backgroundColor: '#0A0D13',
+                        backgroundColor: 'var(--color-terminal)',
                         backgroundImage: `linear-gradient(${currentFrameColor}42, ${currentFrameColor}42)`,
                       }
                     : tabAccent
@@ -3200,8 +3215,8 @@ export default function App() {
                       }}
                       className={`group flex items-center gap-1.5 px-3 text-xs max-w-[270px] shrink-0 transition-colors ${
                         isCurrent
-                          ? 'bg-[#1D2535] border-t-2 border-t-[#4CC2FF] border-x border-x-[#384660] text-white font-semibold rounded-t-md pt-2 pb-2.5'
-                          : 'bg-[#121722] hover:bg-[#182030] border border-[#232D3F] text-[#B4C0D3] hover:text-white rounded-md py-1.5 mb-1.5'
+                          ? 'bg-hover border-t-2 border-t-accent border-x border-x-line text-strong font-semibold rounded-t-md pt-2 pb-2.5'
+                          : 'bg-surface hover:bg-elevated border border-hairline text-muted hover:text-strong rounded-md py-1.5 mb-1.5'
                       }`}
                     >
                       {isRenaming ? (
@@ -3220,7 +3235,7 @@ export default function App() {
                           }}
                           className="flex items-center gap-1.5 min-w-0"
                         >
-                          <Terminal className="w-3.5 h-3.5 shrink-0 text-[#4CC2FF]" />
+                          <Terminal className="w-3.5 h-3.5 shrink-0 text-accent" />
                           <input
                             type="text"
                             value={renamingTabValue}
@@ -3242,7 +3257,7 @@ export default function App() {
                               }
                             }}
                             autoFocus
-                            className="w-32 px-1.5 py-0.5 bg-[#0D1016] border border-[#4CC2FF] rounded text-xs text-white font-medium outline-none"
+                            className="w-32 px-1.5 py-0.5 bg-canvas border border-accent rounded text-xs text-strong font-medium outline-none"
                           />
                         </form>
                       ) : (
@@ -3255,16 +3270,16 @@ export default function App() {
                             <Bot
                               className={`w-3.5 h-3.5 shrink-0 ${
                                 isCurrent
-                                  ? 'text-[#A78BFA]'
-                                  : 'text-[#8B7BC2] group-hover:text-[#A78BFA]'
+                                  ? 'text-violet'
+                                  : 'text-subtle group-hover:text-violet'
                               }`}
                             />
                           ) : tab.kind === 'citrix-ica' ? (
                             <Monitor
                               className={`w-3.5 h-3.5 shrink-0 ${
                                 isCurrent
-                                  ? 'text-[#4CC2FF]'
-                                  : 'text-[#7D8FA8] group-hover:text-[#4CC2FF]'
+                                  ? 'text-accent'
+                                  : 'text-subtle group-hover:text-accent'
                               }`}
                             />
                           ) : (
@@ -3274,8 +3289,8 @@ export default function App() {
                                 tabAccent
                                   ? ''
                                   : isCurrent
-                                    ? 'text-[#4CC2FF]'
-                                    : 'text-[#7D8FA8] group-hover:text-[#4CC2FF]'
+                                    ? 'text-accent'
+                                    : 'text-subtle group-hover:text-accent'
                               }`}
                             />
                           )}
@@ -3283,7 +3298,7 @@ export default function App() {
                           {tab.kind !== 'ai-agent' && tab.panes.length > 1 && (
                             <span
                               className={`font-mono text-[11px] tabular-nums ${
-                                isCurrent ? 'text-[#9AD9FF]' : 'text-[#8494AB]'
+                                isCurrent ? 'text-accent' : 'text-subtle'
                               }`}
                             >
                               ({tab.panes.length})
@@ -3308,10 +3323,10 @@ export default function App() {
                         aria-expanded={isMenuOpen}
                         className={`p-0.5 rounded cursor-pointer shrink-0 transition-opacity ${
                           isMenuOpen
-                            ? 'bg-[#2C384F] text-[#4CC2FF] opacity-100'
+                            ? 'bg-selected text-accent opacity-100'
                             : isCurrent
-                              ? 'text-[#A8B5C8] hover:text-[#4CC2FF] hover:bg-[#2C384F]'
-                              : 'opacity-0 group-hover:opacity-100 focus:opacity-100 text-[#7D8A9E] hover:text-[#4CC2FF] hover:bg-[#222B3D]'
+                              ? 'text-muted hover:text-accent hover:bg-selected'
+                              : 'opacity-0 group-hover:opacity-100 focus:opacity-100 text-subtle hover:text-accent hover:bg-selected'
                         }`}
                       >
                         <MoreHorizontal className="w-3.5 h-3.5" />
@@ -3323,8 +3338,8 @@ export default function App() {
                         aria-label="Chiudi scheda"
                         className={`p-0.5 rounded cursor-pointer shrink-0 ${
                           isCurrent
-                            ? 'text-[#A8B5C8] hover:text-white hover:bg-[#2C384F]'
-                            : 'text-[#7D8A9E] hover:text-[#F87171] hover:bg-[#222B3D]'
+                            ? 'text-muted hover:text-strong hover:bg-selected'
+                            : 'text-subtle hover:text-danger hover:bg-selected'
                         }`}
                       >
                         <X className="w-3.5 h-3.5" />
@@ -3358,15 +3373,15 @@ export default function App() {
                 aria-expanded={Boolean(newTabMenu)}
                 className={`p-1.5 mb-1.5 rounded cursor-pointer shrink-0 transition-colors ${
                   newTabMenu
-                    ? 'bg-[#253045] text-[#4CC2FF]'
-                    : 'text-[#A8B5C8] hover:text-white hover:bg-[#1C2434]'
+                    ? 'bg-selected text-accent'
+                    : 'text-muted hover:text-strong hover:bg-hover'
                 }`}
               >
                 <Plus className="w-4 h-4" />
               </button>
 
               {/* Compact right-side controls (Multi-Exec + Citrix/Win11 runtime toggle) */}
-              <div className="flex items-center gap-2 pr-2 pb-1.5 shrink-0">
+              <div data-tauri-drag-region className="flex items-center gap-2 pr-2 pb-1.5 shrink-0">
                 {activeTab?.kind !== 'ai-agent' && (
                   <button
                     type="button"
@@ -3374,8 +3389,8 @@ export default function App() {
                     title={multiExecEnabled ? 'Disattiva Multi-Exec' : 'Attiva Multi-Exec'}
                     className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] border cursor-pointer whitespace-nowrap transition-colors ${
                       multiExecEnabled
-                        ? 'bg-[#173042] border-[#4CC2FF]/60 text-[#4CC2FF] font-medium'
-                        : 'bg-transparent border-transparent text-[#8E9CB2] hover:text-white hover:bg-[#1A2232]'
+                        ? 'bg-accent-soft border-accent/60 text-accent font-medium'
+                        : 'bg-transparent border-transparent text-subtle hover:text-strong hover:bg-elevated'
                     }`}
                   >
                     <Radio className="w-3.5 h-3.5" />
@@ -3389,8 +3404,8 @@ export default function App() {
                   title="Apri le impostazioni della modalità Citrix"
                   className={`hidden xl:inline-flex items-center gap-1.5 px-2 py-1 rounded text-[11px] font-mono cursor-pointer whitespace-nowrap transition-colors ${
                     envProfile.citrixRdshMode
-                      ? 'bg-[#2B2415] text-[#FBBF24] border border-[#F59E0B]/45'
-                      : 'text-[#8E9CB2] hover:text-white hover:bg-[#1A2232] border border-transparent'
+                      ? 'bg-warning-soft text-warning border border-warning/45'
+                      : 'text-subtle hover:text-strong hover:bg-elevated border border-transparent'
                   }`}
                 >
                   <Monitor className="w-3.5 h-3.5" />
@@ -3405,7 +3420,7 @@ export default function App() {
                   onClick={() => openSettings()}
                   title="Impostazioni (Proxy, Font, Schemi colori personalizzati)"
                   aria-label="Impostazioni"
-                  className="p-1.5 rounded text-[#8E9CB2] hover:text-white hover:bg-[#1A2232] cursor-pointer transition-colors"
+                  className="p-1.5 rounded text-subtle hover:text-strong hover:bg-elevated cursor-pointer transition-colors"
                 >
                   <Settings className="w-4 h-4" />
                 </button>
@@ -3416,9 +3431,9 @@ export default function App() {
             {multiExecEnabled && activeTab && activeTab.kind !== 'ai-agent' && (
               <form
                 onSubmit={handleBroadcastMultiExec}
-                className="flex flex-wrap items-center gap-2.5 px-3 py-2 bg-[#12202E] border-b border-[#4CC2FF]/35 shrink-0 text-xs"
+                className="flex flex-wrap items-center gap-2.5 px-3 py-2 bg-accent-soft border-b border-accent/35 shrink-0 text-xs"
               >
-                <span className="font-semibold text-[#4CC2FF] whitespace-nowrap">
+                <span className="font-semibold text-accent whitespace-nowrap">
                   Multi-Exec ({selectedMultiExecCount}/{activeTab.panes.length} pannelli)
                 </span>
                 <input
@@ -3426,11 +3441,11 @@ export default function App() {
                   value={multiExecInput}
                   onChange={(e) => setMultiExecInput(e.target.value)}
                   placeholder="Digita un comando da eseguire simultaneamente su tutti i pannelli selezionati (es. uptime, df -h, docker ps)..."
-                  className="flex-1 min-w-[240px] px-3 py-1.5 bg-[#0A0D12] border border-[#2D4560] rounded font-mono text-xs text-[#E6EDF3] placeholder-[#6E7C91]"
+                  className="flex-1 min-w-[240px] px-3 py-1.5 bg-terminal border border-line rounded font-mono text-xs text-strong placeholder-faint"
                 />
                 <button
                   type="submit"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold rounded cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-accent hover:bg-accent-strong text-on-accent font-semibold rounded cursor-pointer whitespace-nowrap"
                 >
                   <Send className="w-3.5 h-3.5" />
                   Invia a tutti
@@ -3445,14 +3460,14 @@ export default function App() {
               }`}
             >
               {tabs.length === 0 ? (
-                <div className="h-full w-full flex flex-col items-center justify-center text-center gap-4 border border-dashed border-[#262E3D] rounded-md bg-[#0A0D12]/60 p-6">
-                  <Terminal className="w-8 h-8 text-[#4CC2FF]/70" />
+                <div className="h-full w-full flex flex-col items-center justify-center text-center gap-4 border border-dashed border-hairline rounded-md bg-terminal/60 p-6">
+                  <ConnsoleLogo className="w-20 h-20" />
                   <div className="space-y-1">
-                    <h2 className="text-sm font-semibold text-[#E6EDF3]">
+                    <h2 className="text-sm font-semibold text-strong">
                       Nessuna scheda aperta
                     </h2>
-                    <p className="text-xs text-[#8B98AD] max-w-sm">
-                      Apri una sessione dalla sidebar, clicca sul pulsante <span className="font-mono text-[#E6EDF3]">+</span> oppure avvia una nuova connessione.
+                    <p className="text-xs text-subtle max-w-sm">
+                      Apri una sessione dalla sidebar, clicca sul pulsante <span className="font-mono text-strong">+</span> oppure avvia una nuova connessione.
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -3463,7 +3478,7 @@ export default function App() {
                         setDefaultSessionFolderId(null);
                         setSessionModalOpen(true);
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] text-xs font-semibold rounded cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-accent hover:bg-accent-strong text-on-accent text-xs font-semibold rounded cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       Nuova Sessione
@@ -3471,9 +3486,9 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleOpenAiAgentTab()}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#1C222E] hover:bg-[#252E40] border border-[#2C3547] text-[#E6EDF3] text-xs font-medium rounded cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-elevated hover:bg-selected border border-line text-strong text-xs font-medium rounded cursor-pointer"
                     >
-                      <Bot className="w-3.5 h-3.5 text-[#A78BFA]" />
+                      <Bot className="w-3.5 h-3.5 text-violet" />
                       Agente AI (ACP)
                     </button>
                   </div>
@@ -3957,7 +3972,7 @@ export default function App() {
             <div
               role="menu"
               style={{ left: tabContextMenu.x, top: tabContextMenu.y }}
-              className="fixed z-50 w-56 py-1 bg-[#181E2B] border border-[#323E55] rounded-md shadow-xl text-xs text-[#E6EDF3]"
+              className="fixed z-50 w-56 py-1 bg-elevated border border-line rounded-md shadow-xl text-xs text-strong"
             >
               <button
                 type="button"
@@ -3970,9 +3985,9 @@ export default function App() {
                   }
                   setTabContextMenu(null);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#253045] cursor-pointer"
+                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-selected cursor-pointer"
               >
-                <CopyPlus className="w-3.5 h-3.5 text-[#4CC2FF] shrink-0" />
+                <CopyPlus className="w-3.5 h-3.5 text-accent shrink-0" />
                 <span>{isAiMenuTab ? 'Duplica tab agente' : 'Duplica scheda'}</span>
               </button>
               <button
@@ -3983,9 +3998,9 @@ export default function App() {
                   setRenamingTabValue(menuTab.title);
                   setTabContextMenu(null);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#253045] cursor-pointer"
+                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-selected cursor-pointer"
               >
-                <Pencil className="w-3.5 h-3.5 text-[#9AA7BC] shrink-0" />
+                <Pencil className="w-3.5 h-3.5 text-muted shrink-0" />
                 <span>Rinomina scheda</span>
               </button>
 
@@ -3999,9 +4014,9 @@ export default function App() {
                         handleReconnectPane(menuTab.tabId, menuPane.paneId);
                         setTabContextMenu(null);
                       }}
-                      className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#253045] cursor-pointer"
+                      className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-selected cursor-pointer"
                     >
-                      <RotateCw className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
+                      <RotateCw className="w-3.5 h-3.5 text-success shrink-0" />
                       <span>Riconnetti sessione</span>
                     </button>
                   )}
@@ -4013,9 +4028,9 @@ export default function App() {
                       openSplitPicker(menuTab.tabId, 'split-vertical', menuSession);
                       setTabContextMenu(null);
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#253045] disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                    className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-selected disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
                   >
-                    <Columns2 className="w-3.5 h-3.5 text-[#4CC2FF] shrink-0" />
+                    <Columns2 className="w-3.5 h-3.5 text-accent shrink-0" />
                     <span>Split a destra...</span>
                   </button>
                   <button
@@ -4026,13 +4041,13 @@ export default function App() {
                       openSplitPicker(menuTab.tabId, 'split-horizontal', menuSession);
                       setTabContextMenu(null);
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#253045] disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                    className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-selected disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
                   >
-                    <Rows2 className="w-3.5 h-3.5 text-[#4CC2FF] shrink-0" />
+                    <Rows2 className="w-3.5 h-3.5 text-accent shrink-0" />
                     <span>Split sotto...</span>
                   </button>
 
-                  <div className="my-1 border-t border-[#2A3447]" />
+                  <div className="my-1 border-t border-line" />
 
                   <button
                     type="button"
@@ -4042,15 +4057,15 @@ export default function App() {
                       setSessionModalOpen(true);
                       setTabContextMenu(null);
                     }}
-                    className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#253045] cursor-pointer"
+                    className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-selected cursor-pointer"
                   >
-                    <SlidersHorizontal className="w-3.5 h-3.5 text-[#9AA7BC] shrink-0" />
+                    <SlidersHorizontal className="w-3.5 h-3.5 text-muted shrink-0" />
                     <span>Modifica profilo sessione</span>
                   </button>
                 </>
               )}
 
-              <div className="my-1 border-t border-[#2A3447]" />
+              <div className="my-1 border-t border-line" />
 
               {!isAiMenuTab && menuTab.panes.length > 1 && menuPane && (
                 <button
@@ -4060,9 +4075,9 @@ export default function App() {
                     handleClosePane(menuTab.tabId, menuPane.paneId);
                     setTabContextMenu(null);
                   }}
-                  className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#253045] cursor-pointer"
+                  className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-selected cursor-pointer"
                 >
-                  <X className="w-3.5 h-3.5 text-[#FBBF24] shrink-0" />
+                  <X className="w-3.5 h-3.5 text-warning shrink-0" />
                   <span>Chiudi pannello attivo ({menuSession.name})</span>
                 </button>
               )}
@@ -4075,9 +4090,9 @@ export default function App() {
                   handleCloseTab(menuTab.tabId);
                   setTabContextMenu(null);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#253045] disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-selected disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
               >
-                <X className="w-3.5 h-3.5 text-[#F87171] shrink-0" />
+                <X className="w-3.5 h-3.5 text-danger shrink-0" />
                 <span>Chiudi scheda</span>
               </button>
               <button
@@ -4088,7 +4103,7 @@ export default function App() {
                   handleCloseOtherTabs(menuTab.tabId);
                   setTabContextMenu(null);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#253045] disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-selected disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
               >
                 <span className="w-3.5 shrink-0" aria-hidden="true" />
                 <span>Chiudi altre schede</span>
@@ -4101,7 +4116,7 @@ export default function App() {
                   handleCloseTabsToRight(menuTab.tabId);
                   setTabContextMenu(null);
                 }}
-                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-[#253045] disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
+                className="w-full flex items-center gap-2.5 px-3 py-1.5 text-left hover:bg-selected disabled:opacity-40 disabled:pointer-events-none cursor-pointer"
               >
                 <span className="w-3.5 shrink-0" aria-hidden="true" />
                 <span>Chiudi schede a destra</span>
@@ -4159,10 +4174,10 @@ export default function App() {
             <div
               role="menu"
               style={{ left: newTabMenu.x, top: newTabMenu.y }}
-              className="fixed z-50 w-[316px] bg-[#161C28] border border-[#323E55] rounded-md shadow-2xl overflow-hidden text-xs text-[#E6EDF3]"
+              className="fixed z-50 w-[316px] bg-elevated border border-line rounded-md shadow-2xl overflow-hidden text-xs text-strong"
             >
               {/* 2-tab chooser: Sessione vs Agente AI */}
-              <div className="grid grid-cols-2 gap-1 p-1.5 bg-[#0F131C] border-b border-[#263044]">
+              <div className="grid grid-cols-2 gap-1 p-1.5 bg-canvas border-b border-hairline">
                 <button
                   type="button"
                   onClick={() =>
@@ -4170,11 +4185,11 @@ export default function App() {
                   }
                   className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded text-xs cursor-pointer transition-colors ${
                     newTabMenu.mode === 'session'
-                      ? 'bg-[#1F293B] text-white font-semibold border border-[#4CC2FF]/50'
-                      : 'text-[#9AA7BC] hover:text-white border border-transparent'
+                      ? 'bg-hover text-strong font-semibold border border-accent/50'
+                      : 'text-muted hover:text-strong border border-transparent'
                   }`}
                 >
-                  <Terminal className="w-3.5 h-3.5 text-[#4CC2FF]" />
+                  <Terminal className="w-3.5 h-3.5 text-accent" />
                   Sessione
                 </button>
                 <button
@@ -4184,11 +4199,11 @@ export default function App() {
                   }
                   className={`inline-flex items-center justify-center gap-1.5 py-1.5 rounded text-xs cursor-pointer transition-colors ${
                     newTabMenu.mode === 'agent'
-                      ? 'bg-[#222038] text-white font-semibold border border-[#A78BFA]/55'
-                      : 'text-[#9AA7BC] hover:text-white border border-transparent'
+                      ? 'bg-violet-soft text-strong font-semibold border border-violet/55'
+                      : 'text-muted hover:text-strong border border-transparent'
                   }`}
                 >
-                  <Bot className="w-3.5 h-3.5 text-[#A78BFA]" />
+                  <Bot className="w-3.5 h-3.5 text-violet" />
                   Agente AI (ACP)
                 </button>
               </div>
@@ -4196,9 +4211,9 @@ export default function App() {
               {newTabMenu.mode === 'session' ? (
                 <div>
                   {/* Live search input for sessions */}
-                  <div className="p-2 border-b border-[#263044] bg-[#121722]">
+                  <div className="p-2 border-b border-hairline bg-surface">
                     <div className="relative flex items-center">
-                      <Search className="w-3.5 h-3.5 text-[#7D8FA8] absolute left-2.5 pointer-events-none" />
+                      <Search className="w-3.5 h-3.5 text-subtle absolute left-2.5 pointer-events-none" />
                       <input
                         type="text"
                         value={newTabMenu.search}
@@ -4216,7 +4231,7 @@ export default function App() {
                         }}
                         autoFocus
                         placeholder="Cerca sessione, host o cartella..."
-                        className="w-full pl-8 pr-7 py-1.5 bg-[#0A0D13] border border-[#2D384D] focus:border-[#4CC2FF] rounded text-xs text-[#E6EDF3] placeholder-[#6E7C91] outline-none"
+                        className="w-full pl-8 pr-7 py-1.5 bg-terminal border border-line focus:border-accent rounded text-xs text-strong placeholder-faint outline-none"
                       />
                       {newTabMenu.search && (
                         <button
@@ -4225,7 +4240,7 @@ export default function App() {
                             setNewTabMenu((prev) => (prev ? { ...prev, search: '' } : null))
                           }
                           aria-label="Pulisci ricerca"
-                          className="absolute right-2 text-[#7D8FA8] hover:text-white cursor-pointer"
+                          className="absolute right-2 text-subtle hover:text-strong cursor-pointer"
                         >
                           <X className="w-3 h-3" />
                         </button>
@@ -4235,7 +4250,7 @@ export default function App() {
 
                   <div className="max-h-64 overflow-y-auto py-1">
                     {filteredSessions.length === 0 ? (
-                      <div className="px-3 py-4 text-center text-[11px] text-[#7D8FA8]">
+                      <div className="px-3 py-4 text-center text-[11px] text-subtle">
                         Nessuna sessione trovata per &quot;{newTabMenu.search}&quot;
                       </div>
                     ) : (
@@ -4250,15 +4265,15 @@ export default function App() {
                               handleOpenSessionTab(sess);
                               setNewTabMenu(null);
                             }}
-                            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[#222C40] cursor-pointer"
+                            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-selected cursor-pointer"
                           >
                             <div className="flex items-center gap-2 min-w-0">
-                              <Terminal className="w-3.5 h-3.5 text-[#4CC2FF] shrink-0" />
+                              <Terminal className="w-3.5 h-3.5 text-accent shrink-0" />
                               <div className="min-w-0">
-                                <div className="text-xs font-medium text-[#E6EDF3] truncate">
+                                <div className="text-xs font-medium text-strong truncate">
                                   {sess.name}
                                 </div>
-                                <div className="font-mono text-[10px] text-[#7D8FA8] truncate">
+                                <div className="font-mono text-[10px] text-subtle truncate">
                                   {sess.protocol === 'ssh'
                                     ? `${sess.username}@${sess.host}:${sess.port}`
                                     : sess.protocol.toUpperCase()}
@@ -4266,7 +4281,7 @@ export default function App() {
                                 </div>
                               </div>
                             </div>
-                            <span className="font-mono text-[10px] uppercase text-[#7D8FA8] shrink-0">
+                            <span className="font-mono text-[10px] uppercase text-subtle shrink-0">
                               {sess.protocol}
                             </span>
                           </button>
@@ -4275,7 +4290,7 @@ export default function App() {
                     )}
                   </div>
 
-                  <div className="border-t border-[#263044] p-1 space-y-0.5">
+                  <div className="border-t border-hairline p-1 space-y-0.5">
                     <button
                       type="button"
                       role="menuitem"
@@ -4283,7 +4298,7 @@ export default function App() {
                         setNewTabMenu(null);
                         handleOpenCitrixTab();
                       }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left text-[#7DD3FC] hover:bg-[#222C40] font-medium cursor-pointer"
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left text-info hover:bg-selected font-medium cursor-pointer"
                     >
                       <Monitor className="w-3.5 h-3.5 shrink-0" />
                       <span>Apri sessione Citrix (.ica)...</span>
@@ -4297,7 +4312,7 @@ export default function App() {
                         setDefaultSessionFolderId(null);
                         setSessionModalOpen(true);
                       }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left text-[#4CC2FF] hover:bg-[#222C40] font-medium cursor-pointer"
+                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left text-accent hover:bg-selected font-medium cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5 shrink-0" />
                       <span>Crea nuova sessione...</span>
@@ -4306,9 +4321,9 @@ export default function App() {
                 </div>
               ) : (
                 <div className="max-h-72 overflow-y-auto py-1">
-                  <div className="px-3 py-1.5 text-[10.5px] text-[#8B98AD] border-b border-[#222B3D]">
+                  <div className="px-3 py-1.5 text-[10.5px] text-subtle border-b border-hairline">
                     Esecuzione locale sull&apos;host Windows · Bridge MCP:{' '}
-                    <span className={localMcp.enabled ? 'text-[#4ADE80]' : 'text-[#8B98AD]'}>
+                    <span className={localMcp.enabled ? 'text-success' : 'text-subtle'}>
                       {localMcp.enabled ? 'attivo' : 'spento'}
                     </span>
                   </div>
@@ -4325,15 +4340,15 @@ export default function App() {
                         }
                         setNewTabMenu(null);
                       }}
-                      className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-[#24233B] cursor-pointer"
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-violet-soft cursor-pointer"
                     >
                       <div className="flex items-center gap-2 min-w-0">
-                        <Bot className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
+                        <Bot className="w-3.5 h-3.5 text-violet shrink-0" />
                         <div className="min-w-0">
-                          <div className="text-xs font-medium text-[#E6EDF3] truncate">
+                          <div className="text-xs font-medium text-strong truncate">
                             {agent.name}
                           </div>
-                          <div className="font-mono text-[10px] text-[#7D8FA8] truncate">
+                          <div className="font-mono text-[10px] text-subtle truncate">
                             {agent.command}
                             {agent.args.length ? ` ${agent.args.join(' ')}` : ''}
                           </div>
@@ -4341,7 +4356,7 @@ export default function App() {
                       </div>
                       <span
                         className={`font-mono text-[10px] shrink-0 ${
-                          agent.detectedOnHost ? 'text-[#4ADE80]' : 'text-[#7DD3FC]'
+                          agent.detectedOnHost ? 'text-success' : 'text-info'
                         }`}
                       >
                         {agent.detectedOnHost ? 'Host' : 'Installa'}
@@ -4371,43 +4386,43 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-[#161C28] border border-[#F59E0B]/50 rounded-md shadow-2xl overflow-hidden text-xs text-[#E6EDF3]"
+            className="w-full max-w-md bg-elevated border border-warning/50 rounded-md shadow-2xl overflow-hidden text-xs text-strong"
           >
-            <div className="flex items-center justify-between px-4 py-3 bg-[#1C1B14] border-b border-[#3A3220]">
-              <h3 className="text-sm font-semibold text-[#FDE68A]">
+            <div className="flex items-center justify-between px-4 py-3 bg-warning-soft border-b border-warning-line">
+              <h3 className="text-sm font-semibold text-warning">
                 Proposta comando MCP — Conferma richiesta
                 {mcpProposals.length > 1 && ` (1 di ${mcpProposals.length})`}
               </h3>
               <button
                 type="button"
                 onClick={dismissMcpProposal}
-                className="p-1 text-[#A8B5C8] hover:text-white rounded cursor-pointer"
+                className="p-1 text-muted hover:text-strong rounded cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            <div className="px-4 py-3.5 space-y-2.5 text-[#CBD5E1]">
+            <div className="px-4 py-3.5 space-y-2.5 text-soft">
               <p>{mcpProposal.reason}</p>
-              <div className="px-3 py-2 max-h-60 overflow-auto bg-[#0A0D13] border border-[#2B3548] rounded font-mono text-[11.5px] text-[#4CC2FF] whitespace-pre-wrap break-all">
+              <div className="px-3 py-2 max-h-60 overflow-auto bg-terminal border border-line rounded font-mono text-[11.5px] text-accent whitespace-pre-wrap break-all">
                 $ {showControlChars(mcpProposal.command)}
               </div>
               {/[\r\n]/.test(mcpProposal.command) && (
-                <p className="text-[11px] text-[#FCA5A5]">
+                <p className="text-[11px] text-danger">
                   Il comando contiene più righe (↵): ognuna viene eseguita appena inviata.
                 </p>
               )}
-              <p className="text-[11px] text-[#8B98AD]">
-                Sessione: <span className="font-mono text-[#E6EDF3]">{sessionNameOfPty(mcpProposal.ptyId)}</span>. Nessun comando viene eseguito senza tua approvazione esplicita.
+              <p className="text-[11px] text-subtle">
+                Sessione: <span className="font-mono text-strong">{sessionNameOfPty(mcpProposal.ptyId)}</span>. Nessun comando viene eseguito senza tua approvazione esplicita.
               </p>
             </div>
-            <div className="flex items-center justify-end gap-2 px-4 py-3 bg-[#121722] border-t border-[#263044]">
+            <div className="flex items-center justify-end gap-2 px-4 py-3 bg-surface border-t border-hairline">
               <button
                 type="button"
                 onClick={() => {
                   dismissMcpProposal();
                   notify('Proposta comando MCP rifiutata.');
                 }}
-                className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#252E40] border border-[#2C3547] text-[#E6EDF3] rounded cursor-pointer"
+                className="px-3 py-1.5 bg-elevated hover:bg-selected border border-line text-strong rounded cursor-pointer"
               >
                 Rifiuta
               </button>
@@ -4426,7 +4441,7 @@ export default function App() {
                     });
                   dismissMcpProposal();
                 }}
-                className="px-3 py-1.5 bg-[#4ADE80] hover:bg-[#6EE7B7] text-[#0A0F0C] font-semibold rounded cursor-pointer"
+                className="px-3 py-1.5 bg-success hover:bg-success-strong text-on-accent font-semibold rounded cursor-pointer"
               >
                 Approva ed esegui
               </button>
@@ -4456,16 +4471,16 @@ export default function App() {
                   : undefined,
               });
             }}
-            className="w-full max-w-md bg-[#161C28] border border-[#323E55] rounded-md shadow-2xl overflow-hidden text-xs text-[#E6EDF3]"
+            className="w-full max-w-md bg-elevated border border-line rounded-md shadow-2xl overflow-hidden text-xs text-strong"
           >
-            <div className="flex items-center justify-between px-4 py-3 bg-[#121722] border-b border-[#263044]">
-              <h3 className="text-sm font-semibold text-white">
+            <div className="flex items-center justify-between px-4 py-3 bg-surface border-b border-hairline">
+              <h3 className="text-sm font-semibold text-strong">
                 Autenticazione Tunnel · {tunnelPasswordPrompt.tunnel.name}
               </h3>
               <button
                 type="button"
                 onClick={() => setTunnelPasswordPrompt(null)}
-                className="p-1 text-[#8B98AD] hover:text-white rounded cursor-pointer"
+                className="p-1 text-subtle hover:text-strong rounded cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -4473,7 +4488,7 @@ export default function App() {
             <div className="p-4 space-y-3">
               {tunnelPasswordPrompt.needsBastionPassword && (
                 <label className="block space-y-1.5">
-                  <span className="text-[#9AA7BC] font-medium">
+                  <span className="text-muted font-medium">
                     Password Bastion ({tunnelPasswordPrompt.bastionLabel})
                   </span>
                   <input
@@ -4486,13 +4501,13 @@ export default function App() {
                         prev ? { ...prev, bastionPassword: e.target.value } : null
                       )
                     }
-                    className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+                    className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong"
                   />
                 </label>
               )}
               {tunnelPasswordPrompt.needsTargetPassword && (
                 <label className="block space-y-1.5">
-                  <span className="text-[#9AA7BC] font-medium">
+                  <span className="text-muted font-medium">
                     Password SSH ({tunnelPasswordPrompt.targetLabel})
                   </span>
                   <input
@@ -4505,22 +4520,22 @@ export default function App() {
                         prev ? { ...prev, targetPassword: e.target.value } : null
                       )
                     }
-                    className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+                    className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong"
                   />
                 </label>
               )}
             </div>
-            <div className="flex items-center justify-end gap-2 px-4 py-3 bg-[#121722] border-t border-[#263044]">
+            <div className="flex items-center justify-end gap-2 px-4 py-3 bg-surface border-t border-hairline">
               <button
                 type="button"
                 onClick={() => setTunnelPasswordPrompt(null)}
-                className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#252E40] border border-[#2C3547] text-[#E6EDF3] rounded cursor-pointer"
+                className="px-3 py-1.5 bg-elevated hover:bg-selected border border-line text-strong rounded cursor-pointer"
               >
                 Annulla
               </button>
               <button
                 type="submit"
-                className="px-3.5 py-1.5 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold rounded cursor-pointer"
+                className="px-3.5 py-1.5 bg-accent hover:bg-accent-strong text-on-accent font-semibold rounded cursor-pointer"
               >
                 Avvia tunnel
               </button>
@@ -4543,37 +4558,37 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm bg-[#161C28] border border-[#323E55] rounded-md shadow-2xl overflow-hidden text-xs text-[#E6EDF3]"
+            className="w-full max-w-sm bg-elevated border border-line rounded-md shadow-2xl overflow-hidden text-xs text-strong"
           >
-            <div className="flex items-center justify-between px-4 py-3 bg-[#121722] border-b border-[#263044]">
-              <h3 id="confirm-delete-title" className="text-sm font-semibold text-white">
+            <div className="flex items-center justify-between px-4 py-3 bg-surface border-b border-hairline">
+              <h3 id="confirm-delete-title" className="text-sm font-semibold text-strong">
                 {pendingDelete.kind === 'folder' ? 'Elimina cartella' : 'Elimina sessione'}
               </h3>
               <button
                 type="button"
                 onClick={() => setPendingDelete(null)}
                 aria-label="Chiudi"
-                className="p-1 text-[#8B98AD] hover:text-white rounded hover:bg-[#232B3A] cursor-pointer"
+                className="p-1 text-subtle hover:text-strong rounded hover:bg-hover cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            <div className="px-4 py-3.5 space-y-2 text-[#CBD5E1] leading-relaxed">
+            <div className="px-4 py-3.5 space-y-2 text-soft leading-relaxed">
               <p>
                 Confermi l&apos;eliminazione {pendingDelete.kind === 'folder' ? 'della cartella' : 'della sessione'}{' '}
-                <span className="font-semibold text-white">&quot;{pendingDelete.name}&quot;</span>?
+                <span className="font-semibold text-strong">&quot;{pendingDelete.name}&quot;</span>?
               </p>
               {pendingDelete.kind === 'folder' && (
-                <p className="text-[11px] text-[#8B98AD]">
+                <p className="text-[11px] text-subtle">
                   Le sessioni e sottocartelle contenute verranno spostate al livello superiore.
                 </p>
               )}
             </div>
-            <div className="flex items-center justify-end gap-2 px-4 py-3 bg-[#121722] border-t border-[#263044]">
+            <div className="flex items-center justify-end gap-2 px-4 py-3 bg-surface border-t border-hairline">
               <button
                 type="button"
                 onClick={() => setPendingDelete(null)}
-                className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#252E40] border border-[#2C3547] text-[#E6EDF3] rounded cursor-pointer"
+                className="px-3 py-1.5 bg-elevated hover:bg-selected border border-line text-strong rounded cursor-pointer"
               >
                 Annulla
               </button>
@@ -4588,7 +4603,7 @@ export default function App() {
                   }
                   setPendingDelete(null);
                 }}
-                className="px-3 py-1.5 bg-[#DC2626] hover:bg-[#EF4444] text-white font-semibold rounded cursor-pointer"
+                className="px-3 py-1.5 bg-danger-solid hover:bg-danger-solid-strong text-white font-semibold rounded cursor-pointer"
               >
                 Elimina
               </button>
@@ -4601,7 +4616,7 @@ export default function App() {
       {toastMessage && (
         <div
           role="status"
-          className="fixed bottom-4 right-4 z-50 px-4 py-2.5 bg-[#1C222E] border border-[#4CC2FF]/50 text-xs text-[#E6EDF3] rounded-md shadow-lg max-w-md"
+          className="fixed bottom-4 right-4 z-50 px-4 py-2.5 bg-elevated border border-accent/50 text-xs text-strong rounded-md shadow-lg max-w-md"
         >
           {toastMessage}
         </div>

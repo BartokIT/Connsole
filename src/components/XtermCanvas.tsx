@@ -224,6 +224,7 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
 
       const term = new Terminal({
         theme: themeSpec.xtermTheme,
+        minimumContrastRatio: themeSpec.isLight ? 4.5 : 1,
         fontFamily,
         fontSize,
         lineHeight,
@@ -758,6 +759,8 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
       const term = termRef.current;
       if (!term) return;
       term.options.theme = themeSpec.xtermTheme;
+      // Molti programmi scelgono colori pensati per uno sfondo scuro
+      term.options.minimumContrastRatio = themeSpec.isLight ? 4.5 : 1;
       term.options.fontFamily = fontFamily;
       term.options.fontSize = fontSize;
       term.options.lineHeight = lineHeight;
@@ -823,12 +826,12 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
         </div>
 
         {session.protocol === 'ssh' && disconnectedReason && (
-          <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-3 px-3.5 py-2.5 bg-[#1B1618]/95 border border-[#F59E0B]/55 rounded-md shadow-xl text-xs">
+          <div className="absolute bottom-3 left-3 right-3 z-20 flex items-center justify-between gap-3 px-3.5 py-2.5 bg-danger-soft/95 border border-warning/55 rounded-md shadow-xl text-xs">
             <div className="flex items-center gap-2 min-w-0">
-              <AlertTriangle className="w-4 h-4 text-[#FBBF24] shrink-0" />
+              <AlertTriangle className="w-4 h-4 text-warning shrink-0" />
               <div className="min-w-0">
-                <div className="font-semibold text-[#FDE68A]">Connessione SSH disconnessa</div>
-                <div className="text-[11px] text-[#CBD5E1] truncate">{disconnectedReason}</div>
+                <div className="font-semibold text-warning">Connessione SSH disconnessa</div>
+                <div className="text-[11px] text-soft truncate">{disconnectedReason}</div>
               </div>
             </div>
             <button
@@ -837,7 +840,7 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
                 setDisconnectedReason(null);
                 setLocalReconnectTick((v) => v + 1);
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold rounded text-xs cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-accent hover:bg-accent-strong text-on-accent font-semibold rounded text-xs cursor-pointer shrink-0"
             >
               <RotateCw className="w-3.5 h-3.5" />
               <span>Riconnetti</span>

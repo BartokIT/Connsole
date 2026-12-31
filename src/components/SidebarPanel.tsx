@@ -267,8 +267,8 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
         key={sess.id}
         className={`group flex items-center justify-between gap-1 pl-1.5 pr-1 h-[26px] rounded-xs border-l-2 transition-colors ${
           isCurrent
-            ? 'bg-[#1B2537] border-l-[#4CC2FF] text-white'
-            : 'border-l-transparent hover:bg-[#19202E] text-[#D8E1EE]'
+            ? 'bg-hover border-l-accent text-strong'
+            : 'border-l-transparent hover:bg-elevated text-fg'
         } ${depth === 0 ? 'mt-px' : ''}`}
       >
         <button
@@ -280,7 +280,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
           <ProtocolHostGlyph protocol={sess.protocol} className="w-[15px] h-[15px] shrink-0" />
           <span
             className={`text-[11.5px] truncate ${
-              isCurrent ? 'font-semibold text-white' : 'font-normal text-[#E2E8F0]'
+              isCurrent ? 'font-semibold text-strong' : 'font-normal text-fg'
             }`}
           >
             {sess.name}
@@ -294,13 +294,13 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
           )}
           {resolvedBastion && (
             <span title={`Bastion Host: ${resolvedBastion.name}`} className="shrink-0">
-              <Link2 className="w-2.5 h-2.5 text-[#FBBF24]" />
+              <Link2 className="w-2.5 h-2.5 text-warning" />
             </span>
           )}
         </button>
 
         {/* Compact inline host metadata, swapped on hover for quick actions */}
-        <span className="font-mono text-[10px] text-[#66758C] truncate max-w-[82px] pr-1 group-hover:hidden shrink-0">
+        <span className="font-mono text-[10px] text-faint truncate max-w-[82px] pr-1 group-hover:hidden shrink-0">
           {hostLabel}
         </span>
 
@@ -309,7 +309,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
             type="button"
             onClick={() => onOpenSessionNewTab(sess)}
             title="Apri nuova scheda per questa sessione"
-            className="p-0.5 text-[#8B98AD] hover:text-[#4ADE80] rounded hover:bg-[#252E40] cursor-pointer"
+            className="p-0.5 text-subtle hover:text-success rounded hover:bg-selected cursor-pointer"
           >
             <Plus className="w-3 h-3" />
           </button>
@@ -317,7 +317,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
             type="button"
             onClick={() => onOpenSessionSplit(sess)}
             title="Apri in pannello split"
-            className="p-0.5 text-[#8B98AD] hover:text-[#4CC2FF] rounded hover:bg-[#252E40] cursor-pointer"
+            className="p-0.5 text-subtle hover:text-accent rounded hover:bg-selected cursor-pointer"
           >
             <Columns2 className="w-3 h-3" />
           </button>
@@ -325,7 +325,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
             type="button"
             onClick={() => onEditSession(sess)}
             title="Modifica sessione"
-            className="p-0.5 text-[#8B98AD] hover:text-[#E6EDF3] rounded hover:bg-[#252E40] cursor-pointer"
+            className="p-0.5 text-subtle hover:text-strong rounded hover:bg-selected cursor-pointer"
           >
             <Pencil className="w-3 h-3" />
           </button>
@@ -333,7 +333,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
             type="button"
             onClick={() => onDeleteSession(sess.id)}
             title="Elimina sessione"
-            className="p-0.5 text-[#8B98AD] hover:text-[#F87171] rounded hover:bg-[#252E40] cursor-pointer"
+            className="p-0.5 text-subtle hover:text-danger rounded hover:bg-selected cursor-pointer"
           >
             <Trash2 className="w-3 h-3" />
           </button>
@@ -371,8 +371,8 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
               <div
                 className={`group flex items-center justify-between gap-1 px-1 h-[25px] rounded-xs transition-colors ${
                   depth === 0
-                    ? 'bg-[#181E2A]/80 hover:bg-[#1E2636]'
-                    : 'hover:bg-[#1B2231]'
+                    ? 'bg-elevated/80 hover:bg-hover'
+                    : 'hover:bg-elevated'
                 }`}
               >
                 <button
@@ -386,9 +386,9 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                   className="flex-1 min-w-0 flex items-center gap-1 text-left cursor-pointer"
                 >
                   {isCollapsed ? (
-                    <ChevronRight className="w-3 h-3 shrink-0 text-[#6E7D95]" />
+                    <ChevronRight className="w-3 h-3 shrink-0 text-subtle" />
                   ) : (
-                    <ChevronDown className="w-3 h-3 shrink-0 text-[#8B9BB3]" />
+                    <ChevronDown className="w-3 h-3 shrink-0 text-subtle" />
                   )}
                   {isCollapsed ? (
                     <FolderClosedGlyph className="w-[15px] h-[15px] shrink-0" />
@@ -398,8 +398,8 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                   <span
                     className={`truncate pl-0.5 ${
                       depth === 0
-                        ? 'text-[11.5px] font-semibold text-[#D9E2EF]'
-                        : 'text-[11.5px] font-medium text-[#C5D1E3]'
+                        ? 'text-[11.5px] font-semibold text-fg'
+                        : 'text-[11.5px] font-medium text-soft'
                     }`}
                   >
                     {folder.name}
@@ -416,13 +416,13 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                       title={`Bastion Host cartella: ${explicitBastion.name}`}
                       className="shrink-0"
                     >
-                      <Link2 className="w-2.5 h-2.5 text-[#FBBF24]" />
+                      <Link2 className="w-2.5 h-2.5 text-warning" />
                     </span>
                   )}
                 </button>
 
                 <div className="flex items-center gap-0.5 shrink-0">
-                  <span className="font-mono text-[10px] text-[#64738A] tabular-nums pr-1 group-hover:hidden">
+                  <span className="font-mono text-[10px] text-faint tabular-nums pr-1 group-hover:hidden">
                     {totalSessions}
                   </span>
                   <div className="hidden group-hover:flex group-focus-within:flex items-center gap-0.5">
@@ -433,7 +433,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                         onOpenCreateFolderModal(folder.id);
                       }}
                       title="Nuova sottocartella"
-                      className="p-0.5 text-[#8B98AD] hover:text-[#F5B942] rounded hover:bg-[#252E40] cursor-pointer"
+                      className="p-0.5 text-subtle hover:text-warning rounded hover:bg-selected cursor-pointer"
                     >
                       <FolderPlus className="w-3 h-3" />
                     </button>
@@ -441,7 +441,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                       type="button"
                       onClick={() => onOpenNewSessionModal(folder.id)}
                       title="Nuova sessione in questa cartella"
-                      className="p-0.5 text-[#8B98AD] hover:text-[#4CC2FF] rounded hover:bg-[#252E40] cursor-pointer"
+                      className="p-0.5 text-subtle hover:text-accent rounded hover:bg-selected cursor-pointer"
                     >
                       <Plus className="w-3 h-3" />
                     </button>
@@ -449,7 +449,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                       type="button"
                       onClick={() => onEditFolder(folder)}
                       title="Impostazioni cartella (tema, tunnel, posizione)"
-                      className="p-0.5 text-[#8B98AD] hover:text-[#E6EDF3] rounded hover:bg-[#252E40] cursor-pointer"
+                      className="p-0.5 text-subtle hover:text-strong rounded hover:bg-selected cursor-pointer"
                     >
                       <Pencil className="w-3 h-3" />
                     </button>
@@ -457,7 +457,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                       type="button"
                       onClick={() => onDeleteFolder(folder.id)}
                       title="Elimina cartella"
-                      className="p-0.5 text-[#8B98AD] hover:text-[#F87171] rounded hover:bg-[#252E40] cursor-pointer"
+                      className="p-0.5 text-subtle hover:text-danger rounded hover:bg-selected cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -466,10 +466,10 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
               </div>
 
               {!isCollapsed && (
-                <div className="ml-2.5 pl-2 border-l border-[#253044] space-y-px py-0.5">
+                <div className="ml-2.5 pl-2 border-l border-hairline space-y-px py-0.5">
                   {renderFolderBranch(folder.id, depth + 1)}
                   {!hasAnyChildFolders && !hasAnyDirectSessions && !searchLower && (
-                    <div className="py-0.5 pl-1.5 text-[10.5px] text-[#58657A] italic">
+                    <div className="py-0.5 pl-1.5 text-[10.5px] text-faint italic">
                       Vuota
                     </div>
                   )}
@@ -535,9 +535,9 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
   };
 
   return (
-    <aside className="w-[292px] shrink-0 flex flex-col bg-[#151922] border-r border-[#262E3D] min-h-0">
+    <aside className="w-[292px] shrink-0 flex flex-col bg-surface border-r border-hairline min-h-0">
       {/* Segmented Sidebar Mode Bar */}
-      <div className="grid grid-cols-5 gap-1 p-1.5 bg-[#0A0D13] border-b border-[#2D384D] shrink-0">
+      <div className="grid grid-cols-5 gap-1 p-1.5 bg-terminal border-b border-line shrink-0">
         {([
           ['sessions', 'Sessioni'],
           ['sftp', 'SFTP'],
@@ -551,8 +551,8 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
             onClick={() => onSelectTab(key)}
             className={`py-2 text-[11px] rounded transition-colors cursor-pointer whitespace-nowrap ${
               activeTab === key
-                ? 'bg-[#1D2535] text-white font-semibold border border-[#4CC2FF]/55 shadow-xs'
-                : 'text-[#A8B5C8] hover:text-white hover:bg-[#151B28] border border-transparent font-medium'
+                ? 'bg-hover text-strong font-semibold border border-accent/55 shadow-xs'
+                : 'text-muted hover:text-strong hover:bg-elevated border border-transparent font-medium'
             }`}
           >
             {label}
@@ -563,20 +563,20 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
       {/* PANEL 1: HIERARCHICAL SESSION MANAGER TREE */}
       {activeTab === 'sessions' && (
         <div className="flex flex-col flex-1 min-h-0">
-          <div className="px-2 py-2 border-b border-[#262E3D] space-y-1.5 shrink-0">
+          <div className="px-2 py-2 border-b border-hairline space-y-1.5 shrink-0">
             <div className="relative">
-              <Search className="w-3 h-3 text-[#6E7C91] absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-3 h-3 text-faint absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={sessionSearch}
                 onChange={(e) => setSessionSearch(e.target.value)}
                 placeholder="Filtra sessioni, host o cartelle..."
-                className="w-full pl-7 pr-2.5 py-1 bg-[#0D1016] border border-[#262E3D] focus:border-[#4CC2FF] rounded-xs text-[11.5px] text-[#E6EDF3] placeholder-[#64738A] outline-none"
+                className="w-full pl-7 pr-2.5 py-1 bg-canvas border border-hairline focus:border-accent rounded-xs text-[11.5px] text-strong placeholder-faint outline-none"
               />
             </div>
 
             <div className="flex items-center justify-between gap-2 text-[10.5px]">
-              <span className="font-mono text-[#7D8BA1] tabular-nums truncate pl-0.5">
+              <span className="font-mono text-subtle tabular-nums truncate pl-0.5">
                 {folders.length} cartelle · {sessions.length} sessioni
               </span>
               <div className="flex items-center gap-0.5 shrink-0">
@@ -585,7 +585,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                   onClick={() => onOpenNewSessionModal(null)}
                   title="Nuova sessione"
                   aria-label="Nuova sessione"
-                  className="p-1 text-[#4CC2FF] hover:text-white hover:bg-[#1E2636] rounded cursor-pointer"
+                  className="p-1 text-accent hover:text-strong hover:bg-hover rounded cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                 </button>
@@ -594,17 +594,17 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                   onClick={() => onOpenCreateFolderModal(null)}
                   title="Nuova cartella"
                   aria-label="Nuova cartella"
-                  className="p-1 text-[#C9D4E3] hover:text-[#F5B942] hover:bg-[#1E2636] rounded cursor-pointer"
+                  className="p-1 text-soft hover:text-warning hover:bg-hover rounded cursor-pointer"
                 >
                   <FolderPlus className="w-3.5 h-3.5" />
                 </button>
-                <span className="w-px h-3 bg-[#262E3D] mx-0.5" aria-hidden="true" />
+                <span className="w-px h-3 bg-selected mx-0.5" aria-hidden="true" />
                 <button
                   type="button"
                   onClick={() => onOpenYamlModal('import')}
                   title="Importa sessioni YAML"
                   aria-label="Importa sessioni YAML"
-                  className="p-1 text-[#C9D4E3] hover:text-[#4CC2FF] hover:bg-[#1E2636] rounded cursor-pointer"
+                  className="p-1 text-soft hover:text-accent hover:bg-hover rounded cursor-pointer"
                 >
                   <Upload className="w-3.5 h-3.5" />
                 </button>
@@ -613,7 +613,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                   onClick={() => onOpenYamlModal('export')}
                   title="Esporta sessioni YAML"
                   aria-label="Esporta sessioni YAML"
-                  className="p-1 text-[#C9D4E3] hover:text-[#4CC2FF] hover:bg-[#1E2636] rounded cursor-pointer"
+                  className="p-1 text-soft hover:text-accent hover:bg-hover rounded cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                 </button>
@@ -626,26 +626,26 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
               <div className="p-4 text-center space-y-2.5">
                 {sessionSearch.trim() ? (
                   <>
-                    <p className="text-xs text-[#8B98AD]">
+                    <p className="text-xs text-subtle">
                       Nessuna cartella o sessione corrisponde alla ricerca.
                     </p>
                     <button
                       type="button"
                       onClick={() => setSessionSearch('')}
-                      className="text-xs text-[#4CC2FF] hover:underline cursor-pointer"
+                      className="text-xs text-accent hover:underline cursor-pointer"
                     >
                       Ripristina filtro
                     </button>
                   </>
                 ) : (
                   <>
-                    <p className="text-xs text-[#8B98AD]">
+                    <p className="text-xs text-subtle">
                       Nessuna sessione salvata.
                     </p>
                     <button
                       type="button"
                       onClick={() => onOpenNewSessionModal(null)}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] text-xs font-semibold rounded cursor-pointer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 bg-accent hover:bg-accent-strong text-on-accent text-xs font-semibold rounded cursor-pointer"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>Nuova sessione</span>
@@ -664,27 +664,27 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
       {activeTab === 'sftp' && (
         <div className="flex flex-col flex-1 min-h-0">
           {!activeSftpSession ? (
-            <div className="p-4 text-xs text-[#8B98AD] space-y-2">
+            <div className="p-4 text-xs text-subtle space-y-2">
               <p>Nessuna sessione SSH configurata per il browser SFTP.</p>
               <button
                 type="button"
                 onClick={() => onOpenNewSessionModal(null)}
-                className="px-3 py-1.5 bg-[#4CC2FF] text-[#0D1016] font-semibold rounded cursor-pointer"
+                className="px-3 py-1.5 bg-accent text-on-accent font-semibold rounded cursor-pointer"
               >
                 Crea sessione SSH
               </button>
             </div>
           ) : (
             <>
-              <div className="px-2 py-2 border-b border-[#262E3D] space-y-1.5 shrink-0">
+              <div className="px-2 py-2 border-b border-hairline space-y-1.5 shrink-0">
                 <div className="flex items-center justify-between gap-1.5">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <ProtocolHostGlyph protocol="ssh" className="w-3.5 h-3.5 shrink-0" />
                     <div className="min-w-0 leading-tight">
-                      <div className="text-[11.5px] font-semibold text-[#E6EDF3] truncate">
+                      <div className="text-[11.5px] font-semibold text-strong truncate">
                         {activeSftpSession.name}
                       </div>
-                      <div className="text-[10px] font-mono text-[#7D8A9E] truncate">
+                      <div className="text-[10px] font-mono text-subtle truncate">
                         {activeSftpSession.username}@{activeSftpSession.host}
                       </div>
                     </div>
@@ -694,7 +694,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                       type="button"
                       onClick={() => setNewFolderOpen((v) => !v)}
                       title="Nuova cartella remota"
-                      className="p-1 bg-[#1C222E] hover:bg-[#252E40] border border-[#262E3D] rounded text-[#F5B942] cursor-pointer"
+                      className="p-1 bg-elevated hover:bg-selected border border-hairline rounded text-warning cursor-pointer"
                     >
                       <FolderPlus className="w-3.5 h-3.5" />
                     </button>
@@ -708,7 +708,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                         )
                       }
                       title="Carica file via SFTP"
-                      className="p-1 bg-[#1C222E] hover:bg-[#252E40] border border-[#262E3D] rounded text-[#4CC2FF] cursor-pointer"
+                      className="p-1 bg-elevated hover:bg-selected border border-hairline rounded text-accent cursor-pointer"
                     >
                       <Upload className="w-3.5 h-3.5" />
                     </button>
@@ -717,19 +717,19 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
 
                 {/* Clickable Remote Breadcrumb Path */}
                 <div className="space-y-1">
-                  <div className="text-[10px] font-medium text-[#7D8A9E] px-0.5">
+                  <div className="text-[10px] font-medium text-subtle px-0.5">
                     Percorso remoto
                   </div>
-                  <div className="flex flex-wrap items-center gap-0.5 text-[10.5px] font-mono text-[#8B98AD] bg-[#0D1016] border border-[#262E3D] rounded-xs px-1.5 py-0.5">
+                  <div className="flex flex-wrap items-center gap-0.5 text-[10.5px] font-mono text-subtle bg-canvas border border-hairline rounded-xs px-1.5 py-0.5">
                     {sftpBreadcrumbs.map((c, idx) => (
                       <React.Fragment key={c.path}>
-                        {idx > 1 && <span className="text-[#4B586E]">/</span>}
+                        {idx > 1 && <span className="text-faint">/</span>}
                         <button
                           type="button"
                           onClick={() =>
                             onChangeSftpPath(c.path, envProfile.followTerminalFolder)
                           }
-                          className="hover:text-[#4CC2FF] cursor-pointer"
+                          className="hover:text-accent cursor-pointer"
                         >
                           {c.label}
                         </button>
@@ -740,7 +740,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
 
                 {/* Local Host Folder for SFTP Download / Upload */}
                 <div className="space-y-1">
-                  <div className="text-[10px] font-medium text-[#7D8A9E] px-0.5">
+                  <div className="text-[10px] font-medium text-subtle px-0.5">
                     Cartella locale (Download / Upload)
                   </div>
                   <div className="flex items-center gap-1">
@@ -750,13 +750,13 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                       onChange={(e) => onChangeSftpLocalDir(e.target.value)}
                       placeholder="C:\Users\...\Downloads"
                       title={sftpLocalDir}
-                      className="flex-1 min-w-0 bg-[#0D1016] border border-[#262E3D] focus:border-[#4CC2FF] rounded-xs px-1.5 py-1 text-[10.5px] font-mono text-[#E6EDF3] placeholder-[#64748B] outline-none"
+                      className="flex-1 min-w-0 bg-canvas border border-hairline focus:border-accent rounded-xs px-1.5 py-1 text-[10.5px] font-mono text-strong placeholder-faint outline-none"
                     />
                     <button
                       type="button"
                       onClick={onBrowseSftpLocalDir}
                       title="Scegli cartella locale sul PC"
-                      className="p-1 bg-[#1C222E] hover:bg-[#252E40] border border-[#262E3D] rounded-xs text-[#4CC2FF] cursor-pointer shrink-0"
+                      className="p-1 bg-elevated hover:bg-selected border border-hairline rounded-xs text-accent cursor-pointer shrink-0"
                     >
                       <FolderOpen className="w-3.5 h-3.5" />
                     </button>
@@ -764,7 +764,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                 </div>
 
                 {/* Compact Follow Terminal Folder (OSC 7) Toggle */}
-                <label className="flex items-center justify-between gap-2 text-[10.5px] text-[#8E9CB2] cursor-pointer select-none px-0.5">
+                <label className="flex items-center justify-between gap-2 text-[10.5px] text-subtle cursor-pointer select-none px-0.5">
                   <span>Segui cartella terminale (OSC 7)</span>
                   <input
                     type="checkbox"
@@ -772,18 +772,18 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                     onChange={(e) =>
                       onChangeEnvProfile({ followTerminalFolder: e.target.checked })
                     }
-                    className="accent-[#4CC2FF] cursor-pointer"
+                    className="accent-accent cursor-pointer"
                   />
                 </label>
 
                 {activePane?.activeTuiMode && (
-                  <div className="px-2 py-1 bg-[#1C222E] border border-[#262E3D] rounded-xs text-[10.5px] text-[#FBBF24]">
+                  <div className="px-2 py-1 bg-elevated border border-hairline rounded-xs text-[10.5px] text-warning">
                     Sync OSC 7 in pausa: TUI ({activePane.activeTuiMode}) attiva.
                   </div>
                 )}
 
                 {envProfile.citrixRdshMode && (
-                  <div className="flex items-center justify-between gap-1.5 text-[10.5px] text-[#9AA7BC]">
+                  <div className="flex items-center justify-between gap-1.5 text-[10.5px] text-muted">
                     <span>Target:</span>
                     <select
                       value={envProfile.sftpTransferTarget}
@@ -792,7 +792,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                           sftpTransferTarget: e.target.value as 'local' | 'citrix-client-drive',
                         })
                       }
-                      className="bg-[#0D1016] border border-[#262E3D] rounded-xs px-1.5 py-0.5 text-[10.5px] font-mono text-[#E6EDF3]"
+                      className="bg-canvas border border-hairline rounded-xs px-1.5 py-0.5 text-[10.5px] font-mono text-strong"
                     >
                       <option value="citrix-client-drive">\\Client\C$\Downloads (ICA)</option>
                       <option value="local">C:\Users\claudio\Downloads</option>
@@ -816,12 +816,12 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                       value={newFolderName}
                       onChange={(e) => setNewFolderName(e.target.value)}
                       placeholder="Nome cartella..."
-                      className="flex-1 bg-[#0D1016] border border-[#262E3D] rounded-xs px-2 py-0.5 text-[11.5px] text-[#E6EDF3]"
+                      className="flex-1 bg-canvas border border-hairline rounded-xs px-2 py-0.5 text-[11.5px] text-strong"
                       autoFocus
                     />
                     <button
                       type="submit"
-                      className="px-2 py-0.5 bg-[#4CC2FF] text-[#0D1016] font-semibold text-[11px] rounded-xs cursor-pointer"
+                      className="px-2 py-0.5 bg-accent text-on-accent font-semibold text-[11px] rounded-xs cursor-pointer"
                     >
                       Crea
                     </button>
@@ -830,7 +830,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
               </div>
 
               {/* High-Density Column Header */}
-              <div className="flex items-center justify-between px-2.5 py-1 bg-[#11151E] border-b border-[#222A3A] text-[10px] font-mono uppercase tracking-wider text-[#66758C] shrink-0">
+              <div className="flex items-center justify-between px-2.5 py-1 bg-surface border-b border-hairline text-[10px] font-mono uppercase tracking-wider text-faint shrink-0">
                 <span>Nome</span>
                 <span>Dim.</span>
               </div>
@@ -848,7 +848,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                         sftpPath.split('/').slice(0, -1).join('/') || '/';
                       onChangeSftpPath(parent, envProfile.followTerminalFolder);
                     }}
-                    className="w-full h-[24px] flex items-center gap-1.5 px-1.5 text-[11.5px] font-mono text-[#8B98AD] hover:text-white hover:bg-[#1C2333] rounded-xs cursor-pointer"
+                    className="w-full h-[24px] flex items-center gap-1.5 px-1.5 text-[11.5px] font-mono text-subtle hover:text-strong hover:bg-hover rounded-xs cursor-pointer"
                   >
                     <FolderUpGlyph className="w-[15px] h-[15px] shrink-0" />
                     <span>..</span>
@@ -858,19 +858,19 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                 {sftpLoadState === 'slow' ? (
                   <div
                     role="status"
-                    className="flex flex-col items-center gap-2 p-5 text-xs text-[#8B98AD] text-center"
+                    className="flex flex-col items-center gap-2 p-5 text-xs text-subtle text-center"
                   >
-                    <LoaderCircle className="w-5 h-5 text-[#4CC2FF] animate-spin" />
+                    <LoaderCircle className="w-5 h-5 text-accent animate-spin" />
                     <span className="max-w-full break-words">
                       Apertura di{' '}
-                      <span className="font-mono text-[#CBD5E1]">
+                      <span className="font-mono text-soft">
                         {sftpPath.split('/').filter(Boolean).pop() || '/'}
                       </span>
                       …
                     </span>
                   </div>
                 ) : (currentSftpNode?.children || []).length === 0 ? (
-                  <div className="p-4 text-xs text-[#7D8A9E] text-center">
+                  <div className="p-4 text-xs text-subtle text-center">
                     Cartella remota vuota.
                   </div>
                 ) : (
@@ -889,7 +889,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                         <div
                           key={item.name}
                           // In caricamento l'elenco è ancora quello della cartella precedente: niente clic
-                          className={`group h-[25px] flex items-center justify-between gap-1 px-1.5 rounded-xs hover:bg-[#1A2130] ${
+                          className={`group h-[25px] flex items-center justify-between gap-1 px-1.5 rounded-xs hover:bg-elevated ${
                             sftpLoadState === 'idle' ? '' : 'pointer-events-none'
                           }`}
                         >
@@ -916,15 +916,15 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                             <span
                               className={`text-[11.5px] truncate font-mono ${
                                 item.type === 'dir'
-                                  ? 'text-[#E6EDF3] font-medium'
-                                  : 'text-[#CBD5E1]'
+                                  ? 'text-strong font-medium'
+                                  : 'text-soft'
                               }`}
                             >
                               {item.name}
                             </span>
                           </button>
 
-                          <span className="font-mono text-[10px] text-[#66758C] tabular-nums shrink-0 group-hover:hidden">
+                          <span className="font-mono text-[10px] text-faint tabular-nums shrink-0 group-hover:hidden">
                             {item.type === 'dir' ? 'dir' : formatBytes(item.size)}
                           </span>
 
@@ -936,7 +936,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                                   onDownloadSimulatedFile(item.name, item.size)
                                 }
                                 title="Scarica file"
-                                className="p-0.5 text-[#8B98AD] hover:text-[#4CC2FF] rounded hover:bg-[#252E40] cursor-pointer"
+                                className="p-0.5 text-subtle hover:text-accent rounded hover:bg-selected cursor-pointer"
                               >
                                 <ArrowDownToLine className="w-3 h-3" />
                               </button>
@@ -947,7 +947,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                                 onDeleteSftpNode(activeSftpSession.id, sftpPath, item.name)
                               }
                               title="Elimina"
-                              className="p-0.5 text-[#8B98AD] hover:text-[#F87171] rounded hover:bg-[#252E40] cursor-pointer"
+                              className="p-0.5 text-subtle hover:text-danger rounded hover:bg-selected cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>
@@ -960,29 +960,29 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
 
               {/* Async SFTP Transfer Queue */}
               {transferJobs.length > 0 && (
-                <div className="p-2.5 border-t border-[#262E3D] bg-[#11151D] space-y-2 shrink-0">
-                  <div className="text-[11px] font-medium text-[#9AA7BC]">
+                <div className="p-2.5 border-t border-hairline bg-surface space-y-2 shrink-0">
+                  <div className="text-[11px] font-medium text-muted">
                     Coda trasferimenti asincroni
                   </div>
                   {transferJobs.slice(0, 3).map((job) => (
                     <div key={job.id} className="space-y-1 text-[11px]">
                       <div className="flex items-center justify-between gap-2 font-mono">
-                        <span className="flex items-center gap-1 truncate text-[#E6EDF3]">
+                        <span className="flex items-center gap-1 truncate text-strong">
                           {job.direction === 'upload' ? (
-                            <ArrowUpFromLine className="w-3 h-3 text-[#4CC2FF] shrink-0" />
+                            <ArrowUpFromLine className="w-3 h-3 text-accent shrink-0" />
                           ) : (
-                            <ArrowDownToLine className="w-3 h-3 text-[#4ADE80] shrink-0" />
+                            <ArrowDownToLine className="w-3 h-3 text-success shrink-0" />
                           )}
                           <span className="truncate">{job.fileName}</span>
                         </span>
-                        <span className="text-[#8B98AD] tabular-nums shrink-0">
+                        <span className="text-subtle tabular-nums shrink-0">
                           {job.progress}%
                         </span>
                       </div>
-                      <div className="h-1 bg-[#1C222E] rounded overflow-hidden">
+                      <div className="h-1 bg-elevated rounded overflow-hidden">
                         <div
                           className={`h-full ${
-                            job.status === 'completed' ? 'bg-[#22C55E]' : 'bg-[#4CC2FF]'
+                            job.status === 'completed' ? 'bg-success' : 'bg-accent'
                           }`}
                           style={{ width: `${job.progress}%` }}
                         />
@@ -999,22 +999,22 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
       {/* PANEL 3: SSH TUNNELS (PORT FORWARDING) */}
       {activeTab === 'tunnels' && (
         <div className="flex flex-col flex-1 min-h-0">
-          <div className="p-3 border-b border-[#262E3D] space-y-2 shrink-0">
+          <div className="p-3 border-b border-hairline space-y-2 shrink-0">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[#E6EDF3]">
+              <span className="text-xs font-medium text-strong">
                 Port Forwarding SSH
               </span>
               <button
                 type="button"
                 onClick={onOpenNewTunnelModal}
-                className="inline-flex items-center gap-1 text-xs text-[#4CC2FF] hover:text-[#70D0FF] font-medium cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs text-accent hover:text-accent-strong font-medium cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Nuovo Tunnel
               </button>
             </div>
             {envProfile.citrixRdshMode && (
-              <div className="p-2 bg-[#1C222E] border border-[#F59E0B]/40 rounded text-[11px] text-[#FBBF24] leading-relaxed">
+              <div className="p-2 bg-elevated border border-warning/40 rounded text-[11px] text-warning leading-relaxed">
                 Guardia RDSH attiva: su Citrix 127.0.0.1 è condiviso tra utenti. Le porte locali vengono rimappate su porte effimere isolate.
               </div>
             )}
@@ -1023,11 +1023,11 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
           <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
             {tunnels.length === 0 ? (
               <div className="p-4 text-center space-y-2">
-                <p className="text-xs text-[#8B98AD]">Nessun tunnel SSH configurato.</p>
+                <p className="text-xs text-subtle">Nessun tunnel SSH configurato.</p>
                 <button
                   type="button"
                   onClick={onOpenNewTunnelModal}
-                  className="px-3 py-1.5 bg-[#4CC2FF] text-[#0D1016] text-xs font-semibold rounded cursor-pointer"
+                  className="px-3 py-1.5 bg-accent text-on-accent text-xs font-semibold rounded cursor-pointer"
                 >
                   Configura primo tunnel
                 </button>
@@ -1042,24 +1042,24 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                 return (
                   <div
                     key={t.id}
-                    className="p-2.5 bg-[#11151D] border border-[#262E3D] rounded space-y-2"
+                    className="p-2.5 bg-surface border border-hairline rounded space-y-2"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <span className="text-xs font-medium text-[#E6EDF3] truncate">
+                          <span className="text-xs font-medium text-strong truncate">
                             {t.name}
                           </span>
                           {t.autoStart && (
                             <span
                               title="Avvio automatico all'apertura della sessione SSH"
-                              className="px-1 py-px text-[9.5px] font-semibold uppercase tracking-wide rounded bg-[#162736] text-[#4CC2FF] border border-[#4CC2FF]/35 shrink-0"
+                              className="px-1 py-px text-[9.5px] font-semibold uppercase tracking-wide rounded bg-accent-soft text-accent border border-accent/35 shrink-0"
                             >
                               Auto
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-[#7D8A9E] truncate">
+                        <div className="text-[11px] text-subtle truncate">
                           {t.type === 'local'
                             ? 'Local (-L)'
                             : t.type === 'remote'
@@ -1073,13 +1073,13 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                         onClick={() => onToggleTunnel(t.id)}
                         className={`inline-flex items-center gap-1.5 px-2 py-0.5 text-[11px] font-medium rounded border cursor-pointer shrink-0 ${
                           t.active
-                            ? 'bg-[#14291E] border-[#22C55E]/50 text-[#4ADE80]'
-                            : 'bg-[#1C222E] border-[#2D374B] text-[#9AA7BC] hover:text-white'
+                            ? 'bg-success-soft border-success/50 text-success'
+                            : 'bg-elevated border-line text-muted hover:text-strong'
                         }`}
                       >
                         {t.active && (
                           <span
-                            className="w-1.5 h-1.5 rounded-full bg-[#4ADE80] shrink-0"
+                            className="w-1.5 h-1.5 rounded-full bg-success shrink-0"
                             title="Keepalive SSH attivo ogni 15s"
                           />
                         )}
@@ -1087,7 +1087,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                       </button>
                     </div>
 
-                    <div className="px-2 py-1.5 bg-[#0A0D12] border border-[#1E2533] rounded font-mono text-[11px] text-[#C9D4E3] tabular-nums">
+                    <div className="px-2 py-1.5 bg-terminal border border-hairline rounded font-mono text-[11px] text-soft tabular-nums">
                       {t.type === 'dynamic' ? (
                         <span>127.0.0.1:{shownLocalPort} -&gt; SOCKS5</span>
                       ) : (
@@ -1097,7 +1097,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center justify-between text-[11px] text-[#7D8A9E]">
+                    <div className="flex items-center justify-between text-[11px] text-subtle">
                       <span className="font-mono tabular-nums truncate">
                         {t.active ? (
                           <>
@@ -1115,7 +1115,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                           type="button"
                           onClick={() => onEditTunnel(t)}
                           title="Modifica tunnel"
-                          className="p-1 text-[#8B98AD] hover:text-[#E6EDF3] cursor-pointer"
+                          className="p-1 text-subtle hover:text-strong cursor-pointer"
                         >
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
@@ -1123,7 +1123,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                           type="button"
                           onClick={() => handleCopyTunnelCli(t)}
                           title="Copia comando ssh"
-                          className="p-1 text-[#8B98AD] hover:text-[#4CC2FF] cursor-pointer"
+                          className="p-1 text-subtle hover:text-accent cursor-pointer"
                         >
                           <Copy className="w-3.5 h-3.5" />
                         </button>
@@ -1131,7 +1131,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                           type="button"
                           onClick={() => onDeleteTunnel(t.id)}
                           title="Elimina tunnel"
-                          className="p-1 text-[#8B98AD] hover:text-[#F87171] cursor-pointer"
+                          className="p-1 text-subtle hover:text-danger cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1148,25 +1148,25 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
       {/* PANEL 4: MACROS & LIVE RECORDER */}
       {activeTab === 'macros' && (
         <div className="flex flex-col flex-1 min-h-0">
-          <div className="p-3 border-b border-[#262E3D] space-y-2.5 shrink-0">
+          <div className="p-3 border-b border-hairline space-y-2.5 shrink-0">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-medium text-[#E6EDF3]">
+              <span className="text-xs font-medium text-strong">
                 Macro &amp; Automazione
               </span>
               {!isRecordingMacro ? (
                 <button
                   type="button"
                   onClick={onStartRecordingMacro}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#1C222E] hover:bg-[#262F40] border border-[#2D374B] rounded text-xs text-[#FBBF24] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-elevated hover:bg-selected border border-line rounded text-xs text-warning cursor-pointer"
                 >
-                  <Circle className="w-3 h-3 fill-[#F59E0B] text-[#F59E0B]" />
+                  <Circle className="w-3 h-3 fill-warning text-warning" />
                   Registra
                 </button>
               ) : (
                 <button
                   type="button"
                   onClick={onCancelRecordingMacro}
-                  className="inline-flex items-center gap-1 px-2 py-1 bg-[#2A181B] border border-[#EF4444]/40 rounded text-xs text-[#F87171] cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-1 bg-danger-soft border border-danger/40 rounded text-xs text-danger cursor-pointer"
                 >
                   <Square className="w-3 h-3 fill-current" />
                   Annulla
@@ -1175,15 +1175,15 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
             </div>
 
             {isRecordingMacro && (
-              <div className="p-2.5 bg-[#1C222E] border border-[#F59E0B]/40 rounded space-y-2">
-                <div className="text-[11px] font-medium text-[#FBBF24]">
+              <div className="p-2.5 bg-elevated border border-warning/40 rounded space-y-2">
+                <div className="text-[11px] font-medium text-warning">
                   Registrazione attiva ({recordedCommands.length} comandi catturati)
                 </div>
-                <p className="text-[11px] text-[#9AA7BC]">
+                <p className="text-[11px] text-muted">
                   Esegui i comandi nel terminale attivo, poi salva la sequenza.
                 </p>
                 {recordedCommands.length > 0 && (
-                  <div className="p-1.5 bg-[#0A0D12] rounded font-mono text-[11px] text-[#C9D4E3] max-h-20 overflow-y-auto space-y-0.5">
+                  <div className="p-1.5 bg-terminal rounded font-mono text-[11px] text-soft max-h-20 overflow-y-auto space-y-0.5">
                     {recordedCommands.map((c, idx) => (
                       <div key={idx} className="truncate">
                         {idx + 1}. {c}
@@ -1196,14 +1196,14 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                   value={savingMacroName}
                   onChange={(e) => setSavingMacroName(e.target.value)}
                   placeholder="Nome macro..."
-                  className="w-full px-2 py-1 bg-[#0D1016] border border-[#262E3D] rounded text-xs text-[#E6EDF3]"
+                  className="w-full px-2 py-1 bg-canvas border border-hairline rounded text-xs text-strong"
                 />
                 <input
                   type="text"
                   value={savingMacroDesc}
                   onChange={(e) => setSavingMacroDesc(e.target.value)}
                   placeholder="Descrizione breve (opzionale)"
-                  className="w-full px-2 py-1 bg-[#0D1016] border border-[#262E3D] rounded text-xs text-[#E6EDF3]"
+                  className="w-full px-2 py-1 bg-canvas border border-hairline rounded text-xs text-strong"
                 />
                 <button
                   type="button"
@@ -1216,7 +1216,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                     setSavingMacroName('');
                     setSavingMacroDesc('');
                   }}
-                  className="w-full py-1.5 bg-[#4CC2FF] disabled:opacity-40 text-[#0D1016] font-semibold text-xs rounded cursor-pointer"
+                  className="w-full py-1.5 bg-accent disabled:opacity-40 text-on-accent font-semibold text-xs rounded cursor-pointer"
                 >
                   Salva Macro
                 </button>
@@ -1226,21 +1226,21 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
 
           <div className="flex-1 overflow-y-auto p-2.5 space-y-2">
             {macros.length === 0 ? (
-              <div className="p-4 text-center text-xs text-[#8B98AD]">
+              <div className="p-4 text-center text-xs text-subtle">
                 Nessuna macro salvata. Premi &quot;Registra&quot; per catturare i comandi dal terminale.
               </div>
             ) : (
               macros.map((m) => (
                 <div
                   key={m.id}
-                  className="p-2.5 bg-[#11151D] border border-[#262E3D] rounded space-y-2"
+                  className="p-2.5 bg-surface border border-hairline rounded space-y-2"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-xs font-medium text-[#E6EDF3] truncate">
+                      <div className="text-xs font-medium text-strong truncate">
                         {m.name}
                       </div>
-                      <div className="text-[11px] text-[#7D8A9E] line-clamp-2">
+                      <div className="text-[11px] text-subtle line-clamp-2">
                         {m.description}
                       </div>
                     </div>
@@ -1248,13 +1248,13 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                       type="button"
                       onClick={() => onDeleteMacro(m.id)}
                       title="Elimina macro"
-                      className="p-1 text-[#7D8A9E] hover:text-[#F87171] cursor-pointer shrink-0"
+                      className="p-1 text-subtle hover:text-danger cursor-pointer shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
 
-                  <div className="p-1.5 bg-[#0A0D12] border border-[#1E2533] rounded font-mono text-[11px] text-[#9AA7BC] space-y-0.5">
+                  <div className="p-1.5 bg-terminal border border-hairline rounded font-mono text-[11px] text-muted space-y-0.5">
                     {m.commands.map((cmd, idx) => (
                       <div key={idx} className="truncate">
                         $ {cmd}
@@ -1265,7 +1265,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                   <button
                     type="button"
                     onClick={() => onRunMacro(m)}
-                    className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 bg-[#1C222E] hover:bg-[#252E40] border border-[#2D374B] text-xs font-medium text-[#4CC2FF] rounded cursor-pointer"
+                    className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 bg-elevated hover:bg-selected border border-line text-xs font-medium text-accent rounded cursor-pointer"
                   >
                     <Play className="w-3 h-3 fill-current" />
                     Esegui ({m.commands.length} comandi)
@@ -1283,25 +1283,25 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
           {/* Local Host ACP Agents */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between px-0.5">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#E6EDF3]">
-                <Bot className="w-3.5 h-3.5 text-[#A78BFA]" />
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-strong">
+                <Bot className="w-3.5 h-3.5 text-violet" />
                 <span>Agenti Host (ACP)</span>
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="font-mono text-[10px] text-[#7D8FA8]">JSON-RPC stdio</span>
+                <span className="font-mono text-[10px] text-subtle">JSON-RPC stdio</span>
                 {onRefreshAiAgents && (
                   <button
                     type="button"
                     onClick={onRefreshAiAgents}
                     title="Riscansiona CLI installati nel PATH"
-                    className="p-0.5 text-[#8B98AD] hover:text-[#4CC2FF] rounded hover:bg-[#1C222E] cursor-pointer"
+                    className="p-0.5 text-subtle hover:text-accent rounded hover:bg-elevated cursor-pointer"
                   >
                     <RefreshCw className="w-3 h-3" />
                   </button>
                 )}
               </div>
             </div>
-            <p className="text-[11px] text-[#8B98AD] px-0.5 leading-snug">
+            <p className="text-[11px] text-subtle px-0.5 leading-snug">
               Girano direttamente sull&apos;host Windows in un tab dedicato, separati dalle sessioni SSH/WSL.
             </p>
 
@@ -1309,28 +1309,28 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
               {aiAgents.map((agent) => (
                 <div
                   key={agent.id}
-                  className="p-2.5 bg-[#11151D] border border-[#262E3D] rounded space-y-1.5"
+                  className="p-2.5 bg-surface border border-hairline rounded space-y-1.5"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#E6EDF3] truncate">
+                      <div className="text-xs font-semibold text-strong truncate">
                         {agent.name}
                       </div>
-                      <div className="font-mono text-[10.5px] text-[#7D8FA8] truncate">
+                      <div className="font-mono text-[10.5px] text-subtle truncate">
                         {agent.command}
                         {agent.args.length ? ` ${agent.args.join(' ')}` : ''}
                       </div>
                     </div>
                     <span
                       className={`text-[10px] font-mono shrink-0 ${
-                        agent.detectedOnHost ? 'text-[#4ADE80]' : 'text-[#8B98AD]'
+                        agent.detectedOnHost ? 'text-success' : 'text-subtle'
                       }`}
                     >
                       {agent.detectedOnHost ? 'Rilevato' : 'Non installato'}
                     </span>
                   </div>
 
-                  <div className="text-[10.5px] text-[#8B98AD] leading-snug">
+                  <div className="text-[10.5px] text-subtle leading-snug">
                     {agent.protocolLabel}
                   </div>
 
@@ -1338,7 +1338,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenAiAgentTab(agent.id)}
-                      className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 bg-[#1C222E] hover:bg-[#252E40] border border-[#2D374B] text-[11px] font-medium text-[#C4B5FD] hover:text-white rounded cursor-pointer"
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 bg-elevated hover:bg-selected border border-line text-[11px] font-medium text-violet hover:text-strong rounded cursor-pointer"
                     >
                       <Bot className="w-3 h-3" />
                       Apri in nuovo tab
@@ -1348,7 +1348,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                       type="button"
                       onClick={() => onInstallAiAgent(agent)}
                       title={agent.installCommand}
-                      className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 bg-[#162332] hover:bg-[#1E3147] border border-[#2D4A6A] text-[11px] font-medium text-[#7DD3FC] hover:text-white rounded cursor-pointer"
+                      className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 bg-accent-soft hover:bg-accent-soft border border-line text-[11px] font-medium text-info hover:text-strong rounded cursor-pointer"
                     >
                       <Download className="w-3 h-3" />
                       Installa CLI
@@ -1360,10 +1360,10 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
           </div>
 
           {/* Local Connsole MCP Server */}
-          <div className="pt-2 border-t border-[#262E3D] space-y-2">
+          <div className="pt-2 border-t border-hairline space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-semibold text-[#E6EDF3]">
-                <Plug className="w-3.5 h-3.5 text-[#4ADE80]" />
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-strong">
+                <Plug className="w-3.5 h-3.5 text-success" />
                 <span>Server MCP Locale</span>
               </div>
               <button
@@ -1372,31 +1372,31 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                 disabled={envProfile.citrixRdshMode && !localMcp.enabled}
                 className={`px-2 py-0.5 rounded text-[10.5px] font-semibold border cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                   localMcp.enabled
-                    ? 'bg-[#12291E] border-[#4ADE80]/50 text-[#4ADE80]'
-                    : 'bg-[#1C222E] border-[#2E384B] text-[#8B98AD]'
+                    ? 'bg-success-soft border-success/50 text-success'
+                    : 'bg-elevated border-line text-subtle'
                 }`}
               >
                 {localMcp.enabled ? 'Attivo' : 'Spento'}
               </button>
             </div>
 
-            <div className="p-2.5 bg-[#11151D] border border-[#262E3D] rounded space-y-2 text-[11px]">
-              <div className="font-mono text-[10.5px] text-[#9AA7BC] space-y-0.5">
+            <div className="p-2.5 bg-surface border border-hairline rounded space-y-2 text-[11px]">
+              <div className="font-mono text-[10.5px] text-muted space-y-0.5">
                 <div className="truncate">
                   Endpoint:{' '}
-                  <span className="text-[#4CC2FF]">
+                  <span className="text-accent">
                     {envProfile.citrixRdshMode
                       ? 'non disponibile in modalità Citrix'
                       : `http://127.0.0.1:${localMcp.port}/mcp`}
                   </span>
                 </div>
                 <div className="truncate">
-                  Auth Bearer: <span className="text-[#C9D4E3]">{localMcp.authTokenPreview}</span>
+                  Auth Bearer: <span className="text-soft">{localMcp.authTokenPreview}</span>
                 </div>
               </div>
 
-              <div className="space-y-1.5 pt-1 border-t border-[#1E2636]">
-                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#7D8A9E]">
+              <div className="space-y-1.5 pt-1 border-t border-hairline">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-subtle">
                   Tool MCP esposti agli agenti
                 </div>
                 {(
@@ -1409,14 +1409,14 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                 ).map(([permKey, permLabel]) => (
                   <label
                     key={permKey}
-                    className="flex items-center gap-2 text-[11px] text-[#C9D4E3] cursor-pointer"
+                    className="flex items-center gap-2 text-[11px] text-soft cursor-pointer"
                   >
                     <input
                       type="checkbox"
                       checked={localMcp.permissions[permKey]}
                       disabled={!localMcp.enabled}
                       onChange={() => onToggleMcpPermission(permKey)}
-                      className="accent-[#4CC2FF]"
+                      className="accent-accent"
                     />
                     <span className="truncate">{permLabel}</span>
                   </label>
@@ -1426,7 +1426,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
               <button
                 type="button"
                 onClick={onCopyMcpConfig}
-                className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 bg-[#1C222E] hover:bg-[#252E40] border border-[#2D374B] text-[11px] text-[#C9D4E3] rounded cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-1.5 py-1.5 bg-elevated hover:bg-selected border border-line text-[11px] text-soft rounded cursor-pointer"
               >
                 <Copy className="w-3 h-3" />
                 Copia configurazione mcp.json

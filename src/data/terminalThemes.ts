@@ -1,3 +1,4 @@
+import { currentAppTheme } from '../lib/appTheme';
 import type { ITheme } from '@xterm/xterm';
 import {
   AppSettings,
@@ -11,6 +12,8 @@ export interface TerminalThemeSpec {
   name: string;
   description: string;
   isCustom?: boolean;
+  /** Sfondo chiaro: intestazione e contrasto del terminale si adeguano */
+  isLight?: boolean;
   swatchClasses: [string, string, string];
   swatchHex?: [string, string, string];
   bgClass: string;
@@ -70,6 +73,7 @@ export const TERMINAL_FONT_PRESETS: TerminalFontOption[] = [
 ];
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
+  appTheme: 'auto',
   citrixMode: 'auto',
   proxyMode: 'system',
   manualHttpProxy: '',
@@ -82,50 +86,111 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   terminalLineHeight: 1.35,
 };
 
-export const TERMINAL_THEMES: Record<TerminalColorSchemeId, TerminalThemeSpec> = {
-  'windows-dark': {
-    id: 'windows-dark',
-    name: 'Windows Terminal Dark',
-    description: 'Tema scuro neutro predefinito stile Windows 11',
-    swatchClasses: ['bg-[#0A0D12]', 'bg-[#4CC2FF]', 'bg-[#4ADE80]'],
-    bgClass: 'bg-[#0A0D12]',
-    headerBgClass: 'bg-[#151922]',
-    promptClass: 'text-[#4CC2FF]',
-    toneClasses: {
-      default: 'text-[#D8E1EB]',
-      prompt: 'text-[#E6EDF3] font-medium',
-      info: 'text-[#7DD3FC]',
-      success: 'text-[#4ADE80]',
-      warning: 'text-[#FBBF24]',
-      error: 'text-[#F87171]',
-      muted: 'text-[#7D8A9E]',
-      accent: 'text-[#4CC2FF]',
-    },
-    xtermTheme: {
-      background: '#0A0D12',
-      foreground: '#D8E1EB',
-      cursor: '#4CC2FF',
-      cursorAccent: '#0A0D12',
-      selectionBackground: '#264F78',
-      selectionForeground: '#FFFFFF',
-      black: '#0C0F14',
-      red: '#E05252',
-      green: '#2ECC71',
-      yellow: '#E5B567',
-      blue: '#3B82F6',
-      magenta: '#B48EAD',
-      cyan: '#4CC2FF',
-      white: '#D8E1EB',
-      brightBlack: '#5C697D',
-      brightRed: '#F87171',
-      brightGreen: '#4ADE80',
-      brightYellow: '#FBBF24',
-      brightBlue: '#60A5FA',
-      brightMagenta: '#C084FC',
-      brightCyan: '#7DD3FC',
-      brightWhite: '#FFFFFF',
-    },
+const WINDOWS_DARK_THEME: TerminalThemeSpec = {
+  id: 'windows-dark',
+  name: 'Scuro',
+  description: 'Sempre scuro, nei colori di Windows Terminal',
+  swatchClasses: ['bg-[#0A0D12]', 'bg-[#4CC2FF]', 'bg-[#4ADE80]'],
+  bgClass: 'bg-[#0A0D12]',
+  headerBgClass: 'bg-[#151922]',
+  promptClass: 'text-[#4CC2FF]',
+  toneClasses: {
+    default: 'text-[#D8E1EB]',
+    prompt: 'text-[#E6EDF3] font-medium',
+    info: 'text-[#7DD3FC]',
+    success: 'text-[#4ADE80]',
+    warning: 'text-[#FBBF24]',
+    error: 'text-[#F87171]',
+    muted: 'text-[#7D8A9E]',
+    accent: 'text-[#4CC2FF]',
   },
+  xtermTheme: {
+    background: '#0A0D12',
+    foreground: '#D8E1EB',
+    cursor: '#4CC2FF',
+    cursorAccent: '#0A0D12',
+    selectionBackground: '#264F78',
+    selectionForeground: '#FFFFFF',
+    black: '#0C0F14',
+    red: '#E05252',
+    green: '#2ECC71',
+    yellow: '#E5B567',
+    blue: '#3B82F6',
+    magenta: '#B48EAD',
+    cyan: '#4CC2FF',
+    white: '#D8E1EB',
+    brightBlack: '#5C697D',
+    brightRed: '#F87171',
+    brightGreen: '#4ADE80',
+    brightYellow: '#FBBF24',
+    brightBlue: '#60A5FA',
+    brightMagenta: '#C084FC',
+    brightCyan: '#7DD3FC',
+    brightWhite: '#FFFFFF',
+  },
+};
+
+const WINDOWS_LIGHT_THEME: TerminalThemeSpec = {
+  id: 'windows-light',
+  name: 'Chiaro',
+  description: 'Sempre chiaro, nei colori di Windows Terminal',
+  isLight: true,
+  swatchClasses: ['bg-[#FFFFFF]', 'bg-[#0067B8]', 'bg-[#15803D]'],
+  bgClass: 'bg-terminal',
+  headerBgClass: 'bg-surface',
+  promptClass: 'text-accent',
+  toneClasses: {
+    default: 'text-fg',
+    prompt: 'text-strong font-medium',
+    info: 'text-info',
+    success: 'text-success',
+    warning: 'text-warning',
+    error: 'text-danger',
+    muted: 'text-subtle',
+    accent: 'text-accent',
+  },
+  xtermTheme: {
+    background: '#FFFFFF',
+    foreground: '#1F2632',
+    cursor: '#0067B8',
+    cursorAccent: '#FFFFFF',
+    selectionBackground: '#B5D7F3',
+    selectionForeground: '#0B0F16',
+    black: '#1F2632',
+    red: '#C42B2B',
+    green: '#15803D',
+    yellow: '#92570A',
+    blue: '#1D5FC4',
+    magenta: '#8B3FA8',
+    cyan: '#0E7490',
+    white: '#697486',
+    brightBlack: '#5A6577',
+    brightRed: '#D13438',
+    brightGreen: '#178A42',
+    brightYellow: '#A86408',
+    brightBlue: '#2B72DE',
+    brightMagenta: '#A14FC0',
+    brightCyan: '#0C8299',
+    brightWhite: '#333D4C',
+  },
+};
+
+/** Schema predefinito: chiaro o scuro come l'app (vedi resolveTerminalTheme) */
+const AUTO_THEME = {
+  id: 'windows-auto',
+  name: "Automatico, come l'app",
+  description: "Chiaro o scuro come il tema dell'app",
+} as const;
+const AUTO_THEME_DARK: TerminalThemeSpec = { ...WINDOWS_DARK_THEME, ...AUTO_THEME };
+const AUTO_THEME_LIGHT: TerminalThemeSpec = { ...WINDOWS_LIGHT_THEME, ...AUTO_THEME };
+
+export const TERMINAL_THEMES: Record<TerminalColorSchemeId, TerminalThemeSpec> = {
+  'windows-auto': {
+    ...AUTO_THEME_DARK,
+    swatchClasses: ['bg-[#FFFFFF]', 'bg-[#0A0D12]', 'bg-[#4CC2FF]'],
+  },
+  'windows-light': WINDOWS_LIGHT_THEME,
+  'windows-dark': WINDOWS_DARK_THEME,
   'prod-crimson': {
     id: 'prod-crimson',
     name: 'Produzione Alert (Crimson)',
@@ -345,7 +410,13 @@ export const TERMINAL_THEMES: Record<TerminalColorSchemeId, TerminalThemeSpec> =
 
 export const TERMINAL_THEME_LIST: TerminalThemeSpec[] = Object.values(TERMINAL_THEMES);
 
-export const DEFAULT_TERMINAL_THEME_ID: TerminalColorSchemeId = 'windows-dark';
+export const DEFAULT_TERMINAL_THEME_ID: TerminalColorSchemeId = 'windows-auto';
+
+export const WINDOWS_THEME_IDS: TerminalColorSchemeId[] = [
+  'windows-auto',
+  'windows-light',
+  'windows-dark',
+];
 
 export function buildThemeSpecFromCustom(custom: CustomTerminalTheme): TerminalThemeSpec {
   return {
@@ -408,7 +479,8 @@ export function resolveTerminalTheme(
   themeId: TerminalColorSchemeId | null | undefined,
   customThemes: CustomTerminalTheme[] = []
 ): TerminalThemeSpec {
-  if (themeId) {
+  const defaultTheme = currentAppTheme() === 'light' ? AUTO_THEME_LIGHT : AUTO_THEME_DARK;
+  if (themeId && themeId !== DEFAULT_TERMINAL_THEME_ID) {
     if (TERMINAL_THEMES[themeId]) {
       return TERMINAL_THEMES[themeId];
     }
@@ -417,7 +489,7 @@ export function resolveTerminalTheme(
       return buildThemeSpecFromCustom(foundCustom);
     }
   }
-  return TERMINAL_THEMES[DEFAULT_TERMINAL_THEME_ID];
+  return defaultTheme;
 }
 
 export function getXtermTheme(

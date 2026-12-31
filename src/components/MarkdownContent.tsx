@@ -24,20 +24,20 @@ function renderInline(line: string, keyPrefix: string): React.ReactNode[] {
       nodes.push(
         <code
           key={key}
-          className="px-1.5 py-0.5 mx-0.5 bg-[#0A0E16] border border-[#242F43] rounded font-mono text-[11px] text-[#7DD3FC]"
+          className="px-1.5 py-0.5 mx-0.5 bg-terminal border border-hairline rounded font-mono text-[11px] text-info"
         >
           {token.slice(1, -1)}
         </code>
       );
     } else if (token.startsWith('**') && token.endsWith('**')) {
       nodes.push(
-        <strong key={key} className="font-semibold text-white">
+        <strong key={key} className="font-semibold text-strong">
           {token.slice(2, -2)}
         </strong>
       );
     } else if (token.startsWith('*') && token.endsWith('*')) {
       nodes.push(
-        <em key={key} className="italic text-[#E2E8F0]">
+        <em key={key} className="italic text-fg">
           {token.slice(1, -1)}
         </em>
       );
@@ -50,7 +50,7 @@ function renderInline(line: string, keyPrefix: string): React.ReactNode[] {
             href={linkMatch[2]}
             target="_blank"
             rel="noreferrer"
-            className="text-[#4CC2FF] hover:underline"
+            className="text-accent hover:underline"
           >
             {linkMatch[1]}
           </a>
@@ -81,18 +81,18 @@ const CodeBlock: React.FC<{ lang: string; code: string }> = ({ lang, code }) => 
   };
 
   return (
-    <div className="my-2 rounded border border-[#243046] bg-[#080B10] overflow-hidden">
-      <div className="flex items-center justify-between px-3 py-1 bg-[#101520] border-b border-[#1E2738] text-[10.5px] font-mono text-[#8B98AD]">
+    <div className="my-2 rounded border border-hairline bg-terminal overflow-hidden">
+      <div className="flex items-center justify-between px-3 py-1 bg-surface border-b border-hairline text-[10.5px] font-mono text-subtle">
         <span>{lang || 'code'}</span>
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1 text-[#9AA7BC] hover:text-white cursor-pointer"
+          className="inline-flex items-center gap-1 text-muted hover:text-strong cursor-pointer"
         >
           {copied ? (
             <>
-              <Check className="w-3 h-3 text-[#4ADE80]" />
-              <span className="text-[#4ADE80]">Copiato</span>
+              <Check className="w-3 h-3 text-success" />
+              <span className="text-success">Copiato</span>
             </>
           ) : (
             <>
@@ -102,7 +102,7 @@ const CodeBlock: React.FC<{ lang: string; code: string }> = ({ lang, code }) => 
           )}
         </button>
       </div>
-      <pre className="p-3 overflow-x-auto font-mono text-[11.5px] leading-relaxed text-[#D8E1EB] whitespace-pre">
+      <pre className="p-3 overflow-x-auto font-mono text-[11.5px] leading-relaxed text-fg whitespace-pre">
         <code>{code}</code>
       </pre>
     </div>
@@ -169,7 +169,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
         elements.push(
           <ol
             key={`ol-${segIdx}-${keySuffix}`}
-            className="list-decimal pl-5 my-1.5 space-y-1 text-[#DCE5F0]"
+            className="list-decimal pl-5 my-1.5 space-y-1 text-fg"
           >
             {listItems.items}
           </ol>
@@ -178,7 +178,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
         elements.push(
           <ul
             key={`ul-${segIdx}-${keySuffix}`}
-            className="list-disc pl-5 my-1.5 space-y-1 text-[#DCE5F0]"
+            className="list-disc pl-5 my-1.5 space-y-1 text-fg"
           >
             {listItems.items}
           </ul>
@@ -222,15 +222,15 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
         elements.push(
           <div
             key={`tbl-${segIdx}-${lineIdx}`}
-            className="my-2 overflow-x-auto rounded border border-[#243046] bg-[#0A0E16]"
+            className="my-2 overflow-x-auto rounded border border-hairline bg-terminal"
           >
             <table className="w-full border-collapse text-[11.5px]">
               <thead>
-                <tr className="bg-[#121826] border-b border-[#243046]">
+                <tr className="bg-surface border-b border-hairline">
                   {headers.map((cell, ci) => (
                     <th
                       key={`th-${ci}`}
-                      className={`px-3 py-1.5 font-semibold text-[#E6EDF3] ${alignClass(ci)}`}
+                      className={`px-3 py-1.5 font-semibold text-strong ${alignClass(ci)}`}
                     >
                       {renderInline(cell, `th-${segIdx}-${lineIdx}-${ci}`)}
                     </th>
@@ -241,12 +241,12 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
                 {bodyRows.map((row, ri) => (
                   <tr
                     key={`tr-${ri}`}
-                    className="border-b border-[#1A2233] last:border-b-0 odd:bg-[#0A0E16] even:bg-[#0E131E]"
+                    className="border-b border-hairline last:border-b-0 odd:bg-terminal even:bg-surface"
                   >
                     {headers.map((_, ci) => (
                       <td
                         key={`td-${ri}-${ci}`}
-                        className={`px-3 py-1.5 text-[#CBD5E1] align-top ${alignClass(ci)}`}
+                        className={`px-3 py-1.5 text-soft align-top ${alignClass(ci)}`}
                       >
                         {renderInline(row[ci] ?? '', `td-${segIdx}-${lineIdx}-${ri}-${ci}`)}
                       </td>
@@ -289,7 +289,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
 
       if (/^---+$/.test(trimmed)) {
         elements.push(
-          <hr key={`hr-${segIdx}-${lineIdx}`} className="my-2 border-[#263044]" />
+          <hr key={`hr-${segIdx}-${lineIdx}`} className="my-2 border-hairline" />
         );
         continue;
       }
@@ -299,7 +299,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
         elements.push(
           <h4
             key={`h3-${segIdx}-${lineIdx}`}
-            className="text-xs font-semibold text-white mt-2.5 mb-1"
+            className="text-xs font-semibold text-strong mt-2.5 mb-1"
           >
             {renderInline(h3[1], `h3-${segIdx}-${lineIdx}`)}
           </h4>
@@ -312,7 +312,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
         elements.push(
           <h3
             key={`h2-${segIdx}-${lineIdx}`}
-            className="text-[13px] font-semibold text-white mt-3 mb-1"
+            className="text-[13px] font-semibold text-strong mt-3 mb-1"
           >
             {renderInline(h2[1], `h2-${segIdx}-${lineIdx}`)}
           </h3>
@@ -325,7 +325,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
         elements.push(
           <h2
             key={`h1-${segIdx}-${lineIdx}`}
-            className="text-sm font-bold text-white mt-3 mb-1.5"
+            className="text-sm font-bold text-strong mt-3 mb-1.5"
           >
             {renderInline(h1[1], `h1-${segIdx}-${lineIdx}`)}
           </h2>
@@ -338,7 +338,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
         elements.push(
           <blockquote
             key={`bq-${segIdx}-${lineIdx}`}
-            className="my-1.5 pl-3 border-l-2 border-[#4CC2FF]/60 text-[#A8B5C8] italic"
+            className="my-1.5 pl-3 border-l-2 border-accent/60 text-muted italic"
           >
             {renderInline(bq[1], `bq-${segIdx}-${lineIdx}`)}
           </blockquote>
@@ -347,7 +347,7 @@ export const MarkdownContent: React.FC<MarkdownContentProps> = ({ text }) => {
       }
 
       elements.push(
-        <p key={`p-${segIdx}-${lineIdx}`} className="my-1 leading-relaxed text-[#DCE5F0]">
+        <p key={`p-${segIdx}-${lineIdx}`} className="my-1 leading-relaxed text-fg">
           {renderInline(line, `p-${segIdx}-${lineIdx}`)}
         </p>
       );

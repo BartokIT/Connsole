@@ -31,7 +31,7 @@ import { MarkdownContent } from './MarkdownContent';
 
 function getToolCategoryIcon(tc: AiToolCallRecord) {
   if (tc.source === 'mcp-connsole') {
-    return <Plug className="w-3 h-3 text-[#4ADE80] shrink-0" />;
+    return <Plug className="w-3 h-3 text-success shrink-0" />;
   }
   const lower = `${tc.toolName} ${tc.summary}`.toLowerCase();
   if (
@@ -43,7 +43,7 @@ function getToolCategoryIcon(tc: AiToolCallRecord) {
     lower.includes('powershell') ||
     lower.includes('terminal')
   ) {
-    return <Terminal className="w-3 h-3 text-[#7DD3FC] shrink-0" />;
+    return <Terminal className="w-3 h-3 text-info shrink-0" />;
   }
   if (
     lower.includes('file') ||
@@ -52,9 +52,9 @@ function getToolCategoryIcon(tc: AiToolCallRecord) {
     lower.includes('edit') ||
     lower.includes('patch')
   ) {
-    return <FileText className="w-3 h-3 text-[#C4B5FD] shrink-0" />;
+    return <FileText className="w-3 h-3 text-violet shrink-0" />;
   }
-  return <Wrench className="w-3 h-3 text-[#9AA7BC] shrink-0" />;
+  return <Wrench className="w-3 h-3 text-muted shrink-0" />;
 }
 
 const FoldableToolCallRow: React.FC<{ tc: AiToolCallRecord }> = ({ tc }) => {
@@ -70,45 +70,45 @@ const FoldableToolCallRow: React.FC<{ tc: AiToolCallRecord }> = ({ tc }) => {
     primaryLabel === tc.summary ? tc.toolName : tc.summary;
 
   return (
-    <div className="rounded border border-[#222C3E] bg-[#0C1018] overflow-hidden">
+    <div className="rounded border border-hairline bg-canvas overflow-hidden">
       <button
         type="button"
         onClick={() => hasDetail && setExpanded((v) => !v)}
         className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[11px] transition-colors ${
-          hasDetail ? 'hover:bg-[#131A27] cursor-pointer' : 'cursor-default'
+          hasDetail ? 'hover:bg-elevated cursor-pointer' : 'cursor-default'
         }`}
       >
         <div className="flex items-center gap-1.5 min-w-0">
           {hasDetail ? (
             expanded ? (
-              <ChevronDown className="w-3 h-3 text-[#6E7C91] shrink-0" />
+              <ChevronDown className="w-3 h-3 text-faint shrink-0" />
             ) : (
-              <ChevronRight className="w-3 h-3 text-[#6E7C91] shrink-0" />
+              <ChevronRight className="w-3 h-3 text-faint shrink-0" />
             )
           ) : (
             <span className="w-3 shrink-0" />
           )}
           {getToolCategoryIcon(tc)}
-          <span className="font-mono text-[#D8E1EB] truncate">{primaryLabel}</span>
+          <span className="font-mono text-fg truncate">{primaryLabel}</span>
           {secondaryLabel && secondaryLabel !== primaryLabel && (
-            <span className="text-[#7D8A9E] truncate hidden sm:inline">
+            <span className="text-subtle truncate hidden sm:inline">
               · {secondaryLabel}
             </span>
           )}
         </div>
         <span className="flex items-center gap-1 shrink-0 font-mono text-[10px]">
           {tc.status === 'blocked' ? (
-            <span className="text-[#FBBF24]">bloccato</span>
+            <span className="text-warning">bloccato</span>
           ) : (
-            <CheckCircle2 className="w-3 h-3 text-[#4ADE80]" />
+            <CheckCircle2 className="w-3 h-3 text-success" />
           )}
         </span>
       </button>
 
       {expanded && hasDetail && (
-        <div className="px-3 py-2 border-t border-[#1D2636] bg-[#080B11] space-y-1.5">
+        <div className="px-3 py-2 border-t border-hairline bg-terminal space-y-1.5">
           {tc.summary && (
-            <div className="font-mono text-[11px] text-[#9EB0C8] break-all">
+            <div className="font-mono text-[11px] text-muted break-all">
               {tc.summary}
             </div>
           )}
@@ -122,12 +122,12 @@ const FoldableToolCallRow: React.FC<{ tc: AiToolCallRecord }> = ({ tc }) => {
                   window.setTimeout(() => setCopied(false), 1400);
                 }}
                 title="Copia output"
-                className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 bg-[#161D2B] hover:bg-[#222C40] border border-[#2A364D] rounded text-[10px] text-[#9AA7BC] hover:text-white cursor-pointer"
+                className="absolute top-1.5 right-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 bg-elevated hover:bg-selected border border-line rounded text-[10px] text-muted hover:text-strong cursor-pointer"
               >
                 <Copy className="w-2.5 h-2.5" />
                 <span>{copied ? 'Copiato' : 'Copia'}</span>
               </button>
-              <pre className="p-2 pr-16 bg-[#05070B] border border-[#1A2232] rounded font-mono text-[10.5px] text-[#B8C5D8] max-h-64 overflow-auto whitespace-pre-wrap break-words">
+              <pre className="p-2 pr-16 bg-terminal border border-hairline rounded font-mono text-[10.5px] text-soft max-h-64 overflow-auto whitespace-pre-wrap break-words">
                 {tc.outputPreview}
               </pre>
             </div>
@@ -157,10 +157,10 @@ const FoldablePermissionCard: React.FC<{
     <div
       className={`rounded border overflow-hidden ${
         permission.status === 'approved'
-          ? 'bg-[#0D1A14] border-[#22C55E]/35'
+          ? 'bg-success-soft border-success/35'
           : permission.status === 'rejected'
-            ? 'bg-[#1D1214] border-[#EF4444]/35'
-            : 'bg-[#1C1B14] border-[#F59E0B]/50'
+            ? 'bg-danger-soft border-danger/35'
+            : 'bg-warning-soft border-warning/50'
       }`}
     >
       <button
@@ -173,28 +173,28 @@ const FoldablePermissionCard: React.FC<{
         <div className="flex items-center gap-1.5 min-w-0">
           {!isPending &&
             (expanded ? (
-              <ChevronDown className="w-3 h-3 text-[#8B98AD] shrink-0" />
+              <ChevronDown className="w-3 h-3 text-subtle shrink-0" />
             ) : (
-              <ChevronRight className="w-3 h-3 text-[#8B98AD] shrink-0" />
+              <ChevronRight className="w-3 h-3 text-subtle shrink-0" />
             ))}
           <ShieldAlert
             className={`w-3.5 h-3.5 shrink-0 ${
               permission.status === 'approved'
-                ? 'text-[#4ADE80]'
+                ? 'text-success'
                 : permission.status === 'rejected'
-                  ? 'text-[#F87171]'
-                  : 'text-[#FBBF24]'
+                  ? 'text-danger'
+                  : 'text-warning'
             }`}
           />
-          <span className="font-medium text-[#E6EDF3] truncate">{permission.title}</span>
+          <span className="font-medium text-strong truncate">{permission.title}</span>
         </div>
         <span
           className={`font-mono text-[10px] shrink-0 ${
             permission.status === 'approved'
-              ? 'text-[#4ADE80]'
+              ? 'text-success'
               : permission.status === 'rejected'
-                ? 'text-[#F87171]'
-                : 'text-[#FDE68A]'
+                ? 'text-danger'
+                : 'text-warning'
           }`}
         >
           {isPending
@@ -207,16 +207,16 @@ const FoldablePermissionCard: React.FC<{
 
       {showBody && (
         <div className="px-3 pb-2.5 pt-1 space-y-2 border-t border-white/5">
-          <p className="text-[11px] text-[#C9D4E3]">{permission.detail}</p>
+          <p className="text-[11px] text-soft">{permission.detail}</p>
 
           {permission.command && (
-            <div className="px-2.5 py-1.5 bg-[#0A0D13] border border-[#2B3548] rounded font-mono text-[11px] text-[#4CC2FF] overflow-x-auto">
+            <div className="px-2.5 py-1.5 bg-terminal border border-line rounded font-mono text-[11px] text-accent overflow-x-auto">
               $ {permission.command}
             </div>
           )}
 
           {permission.diffPreview && (
-            <pre className="p-2 bg-[#0A0D13] border border-[#2B3548] rounded font-mono text-[10.5px] text-[#C9D4E3] max-h-56 overflow-auto whitespace-pre-wrap">
+            <pre className="p-2 bg-terminal border border-line rounded font-mono text-[10.5px] text-soft max-h-56 overflow-auto whitespace-pre-wrap">
               {permission.diffPreview}
             </pre>
           )}
@@ -226,7 +226,7 @@ const FoldablePermissionCard: React.FC<{
               <button
                 type="button"
                 onClick={() => onRespondPermission(messageId, permission, 'approved')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#4ADE80] hover:bg-[#6EE7B7] text-[#0A0F0C] font-semibold rounded text-[11px] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-success hover:bg-success-strong text-on-accent font-semibold rounded text-[11px] cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5" />
                 {permission.kind === 'run-in-ssh-tab'
@@ -236,9 +236,9 @@ const FoldablePermissionCard: React.FC<{
               <button
                 type="button"
                 onClick={() => onRespondPermission(messageId, permission, 'rejected')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#232A38] hover:bg-[#2E384B] border border-[#3A465C] text-[#E6EDF3] rounded text-[11px] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-hover hover:bg-selected border border-line text-strong rounded text-[11px] cursor-pointer"
               >
-                <X className="w-3.5 h-3.5 text-[#F87171]" />
+                <X className="w-3.5 h-3.5 text-danger" />
                 Rifiuta
               </button>
             </div>
@@ -285,14 +285,14 @@ const FoldableActivityGroup: React.FC<{
         <button
           type="button"
           onClick={() => setGroupOpen((v) => !v)}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#121722] hover:bg-[#192132] border border-[#242F43] text-[11px] text-[#9AA7BC] hover:text-white cursor-pointer transition-colors"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-surface hover:bg-elevated border border-hairline text-[11px] text-muted hover:text-strong cursor-pointer transition-colors"
         >
           {groupOpen ? (
-            <ChevronDown className="w-3 h-3 text-[#4CC2FF]" />
+            <ChevronDown className="w-3 h-3 text-accent" />
           ) : (
-            <ChevronRight className="w-3 h-3 text-[#4CC2FF]" />
+            <ChevronRight className="w-3 h-3 text-accent" />
           )}
-          <Wrench className="w-3 h-3 text-[#A78BFA]" />
+          <Wrench className="w-3 h-3 text-violet" />
           <span>
             {groupOpen
               ? `Nascondi ${totalSteps} azioni eseguite`
@@ -302,7 +302,7 @@ const FoldableActivityGroup: React.FC<{
       )}
 
       {(groupOpen || totalSteps <= 1) && (
-        <div className="pl-2.5 border-l-2 border-[#232E44] space-y-1">
+        <div className="pl-2.5 border-l-2 border-hairline space-y-1">
           {toolCalls.map((tc) => (
             <FoldableToolCallRow key={tc.id} tc={tc} />
           ))}
@@ -554,7 +554,7 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
       return (
         <div
           key={msg.id}
-          className="px-2.5 py-1 bg-[#11151E] border border-[#222B3B] rounded text-[11px] font-mono text-[#8B98AD]"
+          className="px-2.5 py-1 bg-surface border border-hairline rounded text-[11px] font-mono text-subtle"
         >
           {msg.text}
         </div>
@@ -564,8 +564,8 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
     if (msg.role === 'user') {
       return (
         <div key={msg.id} className="flex justify-end">
-          <div className="max-w-[82%] px-3.5 py-2 bg-[#1A2A3D] border border-[#35567A] rounded-lg text-xs text-[#EEF5FC] leading-relaxed">
-            <div className="flex items-center justify-between gap-4 mb-0.5 text-[10px] text-[#8EC5F5] font-mono">
+          <div className="max-w-[82%] px-3.5 py-2 bg-accent-soft border border-line rounded-lg text-xs text-strong leading-relaxed">
+            <div className="flex items-center justify-between gap-4 mb-0.5 text-[10px] text-accent font-mono">
               <span>TU</span>
               <span>{msg.timestamp}</span>
             </div>
@@ -576,16 +576,16 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
     }
 
     return (
-      <div key={msg.id} className="max-w-[94%] space-y-2 text-xs text-[#E6EDF3]">
+      <div key={msg.id} className="max-w-[94%] space-y-2 text-xs text-strong">
         <div className="flex items-center gap-2 text-[11px]">
-          <Bot className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
-          <span className="font-semibold text-[#E2D9FF]">{activeProvider.name}</span>
-          <span className="font-mono text-[10px] text-[#6E7C91]">{msg.timestamp}</span>
+          <Bot className="w-3.5 h-3.5 text-violet shrink-0" />
+          <span className="font-semibold text-violet">{activeProvider.name}</span>
+          <span className="font-mono text-[10px] text-faint">{msg.timestamp}</span>
         </div>
 
         {/* Comandi e tool call ripiegati di default (espandibili al click) */}
         {msg.toolCalls && msg.toolCalls.length > 0 && (
-          <div className="pl-2.5 border-l-2 border-[#232E44] space-y-1">
+          <div className="pl-2.5 border-l-2 border-hairline space-y-1">
             {msg.toolCalls.map((tc) => (
               <FoldableToolCallRow key={tc.id} tc={tc} />
             ))}
@@ -611,27 +611,27 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
   };
 
   return (
-    <div className="h-full flex flex-col bg-[#0D1016] border border-[#2D384D] rounded-md overflow-hidden">
+    <div className="h-full flex flex-col bg-canvas border border-line rounded-md overflow-hidden">
       {/* Agent Session Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-[#141925] border-b border-[#263044] shrink-0 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 bg-surface border-b border-hairline shrink-0 text-xs">
         <div className="flex flex-wrap items-center gap-2.5 min-w-0">
-          <div className="flex items-center gap-2 px-2 py-1 bg-[#0D1016] border border-[#2C374D] rounded">
-            <Bot className="w-3.5 h-3.5 text-[#A78BFA] shrink-0" />
-            <span className="text-xs font-semibold text-[#E6EDF3]">
+          <div className="flex items-center gap-2 px-2 py-1 bg-canvas border border-line rounded">
+            <Bot className="w-3.5 h-3.5 text-violet shrink-0" />
+            <span className="text-xs font-semibold text-strong">
               {activeProvider.name}
             </span>
-            <span className="font-mono text-[10.5px] text-[#7D8FA8]">
+            <span className="font-mono text-[10.5px] text-subtle">
               {activeProvider.command}
               {activeProvider.args.length ? ` ${activeProvider.args.join(' ')}` : ''}
             </span>
           </div>
 
-          <span className="font-mono text-[11px] text-[#8E9CB2]">
+          <span className="font-mono text-[11px] text-subtle">
             {activeProvider.protocolLabel} · Processo locale host
           </span>
 
           <div className="flex items-center gap-1.5">
-            <FolderOpen className="w-3.5 h-3.5 text-[#4CC2FF] shrink-0" />
+            <FolderOpen className="w-3.5 h-3.5 text-accent shrink-0" />
             {editingCwd ? (
               <form
                 onSubmit={(e) => {
@@ -652,7 +652,7 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
                     setEditingCwd(false);
                   }}
                   autoFocus
-                  className="w-60 px-2 py-0.5 bg-[#0A0D13] border border-[#4CC2FF] rounded font-mono text-[11px] text-white outline-none"
+                  className="w-60 px-2 py-0.5 bg-terminal border border-accent rounded font-mono text-[11px] text-strong outline-none"
                 />
               </form>
             ) : (
@@ -663,7 +663,7 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
                   setEditingCwd(true);
                 }}
                 title="Cambia cartella di lavoro locale sull'host Windows"
-                className="font-mono text-[11px] text-[#C9D4E3] hover:text-white underline decoration-dotted underline-offset-2 cursor-pointer truncate max-w-[260px]"
+                className="font-mono text-[11px] text-soft hover:text-strong underline decoration-dotted underline-offset-2 cursor-pointer truncate max-w-[260px]"
               >
                 {agentState.hostCwd}
               </button>
@@ -672,14 +672,14 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center bg-[#0D1016] border border-[#2A3448] rounded p-0.5 text-[11px]">
+          <div className="flex items-center bg-canvas border border-line rounded p-0.5 text-[11px]">
             <button
               type="button"
               onClick={() => onChangeMode('agent')}
               className={`px-2 py-0.5 rounded cursor-pointer ${
                 agentState.mode === 'agent'
-                  ? 'bg-[#253048] text-white font-semibold'
-                  : 'text-[#8B98AD] hover:text-white'
+                  ? 'bg-selected text-strong font-semibold'
+                  : 'text-subtle hover:text-strong'
               }`}
             >
               Agent
@@ -689,8 +689,8 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
               onClick={() => onChangeMode('plan')}
               className={`px-2 py-0.5 rounded cursor-pointer ${
                 agentState.mode === 'plan'
-                  ? 'bg-[#253048] text-white font-semibold'
-                  : 'text-[#8B98AD] hover:text-white'
+                  ? 'bg-selected text-strong font-semibold'
+                  : 'text-subtle hover:text-strong'
               }`}
             >
               Plan
@@ -707,8 +707,8 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
             }
             className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium border cursor-pointer transition-colors ${
               agentState.autoApprove
-                ? 'bg-[#12291E] border-[#4ADE80]/55 text-[#4ADE80]'
-                : 'bg-[#1A202D] border-[#2D384D] text-[#9AA7BC] hover:text-white'
+                ? 'bg-success-soft border-success/55 text-success'
+                : 'bg-elevated border-line text-muted hover:text-strong'
             }`}
           >
             <ShieldAlert className="w-3 h-3" />
@@ -717,7 +717,7 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
 
           <span
             className={`font-mono text-[11px] ${
-              mcpState.enabled ? 'text-[#4ADE80]' : 'text-[#8B98AD]'
+              mcpState.enabled ? 'text-success' : 'text-subtle'
             }`}
           >
             {mcpState.enabled ? `MCP: :${mcpState.port}` : 'MCP: Off'}
@@ -727,7 +727,7 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
             type="button"
             onClick={onRestartSession}
             title="Riavvia sottoprocesso ACP locale"
-            className="inline-flex items-center gap-1 px-2 py-1 bg-[#1C222E] hover:bg-[#252E40] border border-[#2D384D] rounded text-[11px] text-[#C9D4E3] cursor-pointer"
+            className="inline-flex items-center gap-1 px-2 py-1 bg-elevated hover:bg-selected border border-line rounded text-[11px] text-soft cursor-pointer"
           >
             <RefreshCw className="w-3 h-3" />
             Nuova chat
@@ -754,11 +754,11 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
       </div>
 
       {/* Slash Command & Model Picker + Input Composer */}
-      <div className="relative px-4 py-3 bg-[#12161F] border-t border-[#263044] shrink-0 space-y-2">
+      <div className="relative px-4 py-3 bg-surface border-t border-hairline shrink-0 space-y-2">
         {/* Slash Commands Popup (triggered by typing '/') */}
         {slashOpen && filteredSlashCommands.length > 0 && (
-          <div className="absolute left-4 right-4 bottom-full mb-1.5 z-30 max-h-60 overflow-y-auto bg-[#161C28] border border-[#32405A] rounded-md shadow-2xl py-1 text-xs">
-            <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-[#7D8FA8] border-b border-[#242F43]">
+          <div className="absolute left-4 right-4 bottom-full mb-1.5 z-30 max-h-60 overflow-y-auto bg-elevated border border-line rounded-md shadow-2xl py-1 text-xs">
+            <div className="px-3 py-1 text-[10px] font-mono uppercase tracking-wider text-subtle border-b border-hairline">
               Comandi ACP &amp; Connsole (↑/↓ · Invio)
             </div>
             {filteredSlashCommands.map((cmd, idx) => {
@@ -772,19 +772,19 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
                     executeSlashCommand(cmd);
                   }}
                   className={`w-full flex items-center justify-between gap-3 px-3 py-1.5 text-left cursor-pointer ${
-                    selected ? 'bg-[#223047] text-white' : 'text-[#D8E1EB] hover:bg-[#1C2536]'
+                    selected ? 'bg-selected text-strong' : 'text-fg hover:bg-hover'
                   }`}
                 >
                   <div className="min-w-0 flex items-center gap-2">
-                    <span className="font-mono font-semibold text-[#4CC2FF]">/{cmd.name}</span>
+                    <span className="font-mono font-semibold text-accent">/{cmd.name}</span>
                     {cmd.hint && (
-                      <span className="font-mono text-[10.5px] text-[#7D8FA8] truncate">
+                      <span className="font-mono text-[10.5px] text-subtle truncate">
                         {cmd.hint}
                       </span>
                     )}
-                    <span className="text-[11px] text-[#A8B5C8] truncate">{cmd.description}</span>
+                    <span className="text-[11px] text-muted truncate">{cmd.description}</span>
                   </div>
-                  <span className="font-mono text-[10px] text-[#6E7C91] shrink-0">
+                  <span className="font-mono text-[10px] text-faint shrink-0">
                     {cmd.source === 'agent' ? 'ACP' : 'Locale'}
                   </span>
                 </button>
@@ -795,21 +795,21 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
 
         {/* Model Selector Popup (triggered by /model or model pill) */}
         {modelPickerOpen && (
-          <div className="absolute left-4 right-4 bottom-full mb-1.5 z-30 max-h-64 overflow-y-auto bg-[#161C28] border border-[#3B4B6B] rounded-md shadow-2xl py-1 text-xs">
-            <div className="flex items-center justify-between px-3 py-1.5 border-b border-[#242F43]">
-              <span className="text-[11px] font-semibold text-[#E6EDF3]">
+          <div className="absolute left-4 right-4 bottom-full mb-1.5 z-30 max-h-64 overflow-y-auto bg-elevated border border-line rounded-md shadow-2xl py-1 text-xs">
+            <div className="flex items-center justify-between px-3 py-1.5 border-b border-hairline">
+              <span className="text-[11px] font-semibold text-strong">
                 Seleziona modello per {activeProvider.name}
               </span>
               <button
                 type="button"
                 onClick={() => setModelPickerOpen(false)}
-                className="p-0.5 text-[#8B98AD] hover:text-white cursor-pointer"
+                className="p-0.5 text-subtle hover:text-strong cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
             {availableModels.length === 0 ? (
-              <div className="px-3 py-3 text-[11px] text-[#8B98AD]">
+              <div className="px-3 py-3 text-[11px] text-subtle">
                 Questo agente non ha ancora esposto un elenco di modelli selezionabili via ACP.
               </div>
             ) : (
@@ -825,19 +825,19 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
                     }}
                     className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-left cursor-pointer ${
                       isCurrent
-                        ? 'bg-[#1D2D44] text-white'
-                        : 'text-[#D8E1EB] hover:bg-[#1C2536]'
+                        ? 'bg-selected text-strong'
+                        : 'text-fg hover:bg-hover'
                     }`}
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-medium truncate">{m.name}</div>
                       {m.description && (
-                        <div className="text-[10.5px] text-[#8B98AD] truncate">
+                        <div className="text-[10.5px] text-subtle truncate">
                           {m.description}
                         </div>
                       )}
                     </div>
-                    <span className="font-mono text-[10px] text-[#4CC2FF] shrink-0">
+                    <span className="font-mono text-[10px] text-accent shrink-0">
                       {isCurrent ? 'Attivo' : m.id}
                     </span>
                   </button>
@@ -853,10 +853,10 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
               <button
                 type="button"
                 onClick={() => setModelPickerOpen((v) => !v)}
-                className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-[#182030] hover:bg-[#222D42] border border-[#2D384D] rounded font-mono text-[11px] text-[#C4B5FD] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-elevated hover:bg-selected border border-line rounded font-mono text-[11px] text-violet cursor-pointer"
               >
                 <span>Modello:</span>
-                <span className="text-white font-semibold">
+                <span className="text-strong font-semibold">
                   {currentModelObj?.name || agentState.currentModelId || availableModels[0].name}
                 </span>
               </button>
@@ -865,14 +865,14 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
             )}
 
             {mcpState.enabled && openTerminalTabs.length > 0 && (
-              <div className="flex items-center gap-1.5 text-[11px] text-[#9AA7BC]">
-                <Terminal className="w-3.5 h-3.5 text-[#4CC2FF]" />
+              <div className="flex items-center gap-1.5 text-[11px] text-muted">
+                <Terminal className="w-3.5 h-3.5 text-accent" />
                 <span>Contesto MCP:</span>
                 <select
                   value={effectiveContextTab?.tabId || ''}
                   onChange={(e) => setContextTabId(e.target.value)}
                   aria-label="Seleziona tab terminale esposto via MCP"
-                  className="px-2 py-0.5 bg-[#0D1016] border border-[#2F3C52] rounded text-[11px] text-[#E6EDF3]"
+                  className="px-2 py-0.5 bg-canvas border border-line rounded text-[11px] text-strong"
                 >
                   {openTerminalTabs.map((t) => (
                     <option key={t.tabId} value={t.tabId}>
@@ -929,12 +929,12 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
               }
             }}
             placeholder={`Chiedi a ${activeProvider.name} (digita / per comandi e /model)...`}
-            className="flex-1 px-3.5 py-2 bg-[#0A0D13] border border-[#303D54] focus:border-[#4CC2FF] rounded text-xs text-[#E6EDF3] placeholder-[#6E7C91] outline-none"
+            className="flex-1 px-3.5 py-2 bg-terminal border border-line focus:border-accent rounded text-xs text-strong placeholder-faint outline-none"
           />
           <button
             type="submit"
             disabled={!promptInput.trim()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-[#4CC2FF] hover:bg-[#70D0FF] disabled:opacity-40 text-[#0D1016] text-xs font-semibold rounded cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-accent hover:bg-accent-strong disabled:opacity-40 text-on-accent text-xs font-semibold rounded cursor-pointer shrink-0"
           >
             <Send className="w-3.5 h-3.5" />
             Invia

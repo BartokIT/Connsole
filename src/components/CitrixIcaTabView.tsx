@@ -250,16 +250,16 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#0A0D12] text-[#E6EDF3]">
+    <div className="flex flex-col h-full w-full bg-terminal text-strong">
       {/* Header Toolbar */}
-      <div className="flex items-center justify-between gap-3 px-3.5 py-2 bg-[#121722] border-b border-[#262E3D] text-xs shrink-0">
+      <div className="flex items-center justify-between gap-3 px-3.5 py-2 bg-surface border-b border-hairline text-xs shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <Monitor className="w-4 h-4 text-[#4CC2FF] shrink-0" />
-          <span className="font-semibold text-white truncate">
+          <Monitor className="w-4 h-4 text-accent shrink-0" />
+          <span className="font-semibold text-strong truncate">
             {citrixState.title || 'Citrix ICA Session'}
           </span>
           {citrixState.address && (
-            <span className="font-mono text-[11px] text-[#8B98AD] truncate">
+            <span className="font-mono text-[11px] text-subtle truncate">
               · {citrixState.address}
             </span>
           )}
@@ -274,10 +274,10 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
               }
               className={`px-2 py-0.5 rounded text-[10.5px] font-medium border whitespace-nowrap ${
                 wsInfo.ccmSdkAvailable
-                  ? 'bg-[#12261D] border-[#22C55E]/40 text-[#4ADE80]'
+                  ? 'bg-success-soft border-success/40 text-success'
                   : wsInfo.installed
-                    ? 'bg-[#162535] border-[#4CC2FF]/40 text-[#7DD3FC]'
-                    : 'bg-[#2B1F12] border-[#F59E0B]/45 text-[#FBBF24]'
+                    ? 'bg-accent-soft border-accent/40 text-info'
+                    : 'bg-warning-soft border-warning/45 text-warning'
               }`}
             >
               {wsInfo.ccmSdkAvailable
@@ -290,13 +290,13 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          <label className="inline-flex items-center gap-1.5 px-2 py-1 bg-[#182030] border border-[#2C364A] rounded text-[11px] text-[#C9D4E3] cursor-pointer">
+          <label className="inline-flex items-center gap-1.5 px-2 py-1 bg-elevated border border-line rounded text-[11px] text-soft cursor-pointer">
             <input
               type="checkbox"
               checked={citrixState.embedInTab}
               disabled={Boolean(citrixState.citrixSessionId)}
               onChange={(e) => onUpdateState({ embedInTab: e.target.checked })}
-              className="accent-[#4CC2FF]"
+              className="accent-accent"
             />
             <span>Integra nel tab</span>
           </label>
@@ -312,7 +312,7 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
             type="button"
             disabled={launching}
             onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold rounded text-[11px] cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-accent hover:bg-accent-strong text-on-accent font-semibold rounded text-[11px] cursor-pointer disabled:opacity-50"
           >
             <FileUp className="w-3.5 h-3.5" />
             <span>Apri .ica</span>
@@ -326,7 +326,7 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
                   tauriBridge.citrixFocusSession(citrixState.citrixSessionId!).catch(() => {})
                 }
                 title="Porta in primo piano la sessione Citrix"
-                className="inline-flex items-center gap-1 px-2 py-1 bg-[#1C222E] hover:bg-[#262F40] border border-[#2D374B] rounded text-[11px] text-[#C9D4E3] cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 bg-elevated hover:bg-selected border border-line rounded text-[11px] text-soft cursor-pointer"
               >
                 <ExternalLink className="w-3 h-3" />
                 <span>Focus</span>
@@ -335,7 +335,7 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
                 type="button"
                 onClick={() => void handleCloseSession(false)}
                 title="Disconnetti sessione Citrix"
-                className="inline-flex items-center gap-1 px-2 py-1 bg-[#2A1D15] hover:bg-[#3A271B] border border-[#F59E0B]/40 rounded text-[11px] text-[#FBBF24] cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 bg-warning-soft hover:bg-warning-soft border border-warning/40 rounded text-[11px] text-warning cursor-pointer"
               >
                 <Power className="w-3 h-3" />
                 <span>Disconnetti</span>
@@ -344,7 +344,7 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
                 type="button"
                 onClick={() => void handleCloseSession(true)}
                 title="Logoff sessione Citrix (via CCM SDK se disponibile)"
-                className="inline-flex items-center gap-1 px-2 py-1 bg-[#2A1518] hover:bg-[#3A1C21] border border-[#EF4444]/40 rounded text-[11px] text-[#F87171] cursor-pointer"
+                className="inline-flex items-center gap-1 px-2 py-1 bg-danger-soft hover:bg-danger-soft border border-danger/40 rounded text-[11px] text-danger cursor-pointer"
               >
                 <LogOut className="w-3 h-3" />
                 <span>Logoff</span>
@@ -356,7 +356,7 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
             type="button"
             onClick={refreshDetection}
             title="Ricontrolla installazione Citrix Workspace / CCMSDK64.dll"
-            className="p-1.5 text-[#8B98AD] hover:text-white hover:bg-[#1C222E] rounded cursor-pointer"
+            className="p-1.5 text-subtle hover:text-strong hover:bg-elevated rounded cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${checking ? 'animate-spin' : ''}`} />
           </button>
@@ -373,34 +373,34 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
         className={`flex-1 min-h-0 flex items-center justify-center p-6 transition-colors ${
-          dragging ? 'bg-[#122234] border-2 border-dashed border-[#4CC2FF]' : 'bg-[#090C11]'
+          dragging ? 'bg-accent-soft border-2 border-dashed border-accent' : 'bg-terminal'
         }`}
       >
         {citrixState.citrixSessionId ? (
-          <div className="max-w-md text-center space-y-2.5 text-xs text-[#9AA7BC]">
-            <CheckCircle2 className="w-8 h-8 text-[#4ADE80] mx-auto" />
-            <div className="text-sm font-semibold text-white">
+          <div className="max-w-md text-center space-y-2.5 text-xs text-muted">
+            <CheckCircle2 className="w-8 h-8 text-success mx-auto" />
+            <div className="text-sm font-semibold text-strong">
               {citrixState.title || 'Sessione Citrix attiva'}
             </div>
             <p>{citrixState.status || 'Sessione Citrix in esecuzione.'}</p>
             {overlayActive && citrixState.embedInTab && (
-              <p className="text-[11px] text-[#FBBF24]">
+              <p className="text-[11px] text-warning">
                 Finestra Citrix temporaneamente nascosta mentre una modale/menu di Connsole è aperto.
               </p>
             )}
           </div>
         ) : (
-          <div className="w-full max-w-lg p-6 bg-[#131823] border border-[#262E3D] rounded-lg space-y-4 text-xs">
+          <div className="w-full max-w-lg p-6 bg-surface border border-hairline rounded-lg space-y-4 text-xs">
             <div className="flex items-start gap-3">
-              <div className="p-2.5 rounded-md bg-[#182436] text-[#4CC2FF] shrink-0">
+              <div className="p-2.5 rounded-md bg-hover text-accent shrink-0">
                 <Monitor className="w-5 h-5" />
               </div>
               <div className="space-y-1">
-                <h3 className="text-sm font-semibold text-white">
+                <h3 className="text-sm font-semibold text-strong">
                   Apri una sessione Citrix (.ica)
                 </h3>
-                <p className="text-[#9AA7BC] leading-relaxed">
-                  Trascina qui un file <span className="font-mono text-[#E6EDF3]">.ica</span>{' '}
+                <p className="text-muted leading-relaxed">
+                  Trascina qui un file <span className="font-mono text-strong">.ica</span>{' '}
                   scaricato da StoreFront / NetScaler oppure selezionalo dal PC. Connsole
                   usa Citrix Workspace installato sul PC e aggancia la finestra dentro questo tab.
                 </p>
@@ -408,12 +408,12 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
             </div>
 
             {wsInfo && !wsInfo.installed && (
-              <div className="p-3 bg-[#241B10] border border-[#F59E0B]/45 rounded space-y-2">
-                <div className="flex items-center gap-2 text-[#FDE68A] font-medium">
+              <div className="p-3 bg-warning-soft border border-warning/45 rounded space-y-2">
+                <div className="flex items-center gap-2 text-warning font-medium">
                   <ShieldAlert className="w-4 h-4 shrink-0" />
                   <span>Citrix Workspace App non rilevato su questo PC</span>
                 </div>
-                <p className="text-[11px] text-[#CBD5E1] leading-relaxed">
+                <p className="text-[11px] text-soft leading-relaxed">
                   Per aprire file <span className="font-mono">.ica</span> è necessario Citrix
                   Workspace App (che include <span className="font-mono">wfica32.exe</span> e{' '}
                   <span className="font-mono">CCMSDK64.dll</span>).
@@ -422,7 +422,7 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
                   <button
                     type="button"
                     onClick={onInstallCitrixWorkspace}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#F59E0B] hover:bg-[#FBBF24] text-[#0D1016] font-semibold rounded text-[11px] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-warning hover:bg-warning-strong text-on-accent font-semibold rounded text-[11px] cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Installa Citrix Workspace (winget)</span>
@@ -430,7 +430,7 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
                   <button
                     type="button"
                     onClick={refreshDetection}
-                    className="px-2.5 py-1.5 bg-[#1C222E] hover:bg-[#262F40] border border-[#2D374B] text-[#E6EDF3] rounded text-[11px] cursor-pointer"
+                    className="px-2.5 py-1.5 bg-elevated hover:bg-selected border border-line text-strong rounded text-[11px] cursor-pointer"
                   >
                     Ricontrolla
                   </button>
@@ -438,15 +438,15 @@ export const CitrixIcaTabView: React.FC<CitrixIcaTabViewProps> = ({
               </div>
             )}
 
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#222A39]">
-              <span className="text-[11px] text-[#7D8A9E]">
+            <div className="flex items-center justify-between gap-2 pt-2 border-t border-hairline">
+              <span className="text-[11px] text-subtle">
                 Nota: i file .ica con LogonTicket scadono dopo ~60s dal download.
               </span>
               <button
                 type="button"
                 disabled={launching}
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold rounded cursor-pointer shrink-0 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-accent hover:bg-accent-strong text-on-accent font-semibold rounded cursor-pointer shrink-0 disabled:opacity-50"
               >
                 <FileUp className="w-3.5 h-3.5" />
                 <span>Seleziona file .ica</span>

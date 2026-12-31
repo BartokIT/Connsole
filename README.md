@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src/assets/images/connsole-logo.png" alt="Connsole Logo" width="220" />
+  <img src="src/assets/images/connsole-logo.svg" alt="Connsole Logo" width="220" />
 </p>
 
 <h1 align="center">Connsole</h1>
@@ -31,7 +31,8 @@
 - **Renderer adattivo `xterm.js`**: `WebglAddon` (60fps) su workstation Windows 11, fallback automatico su Canvas/DOM throttled a 30fps in ambienti Citrix/RDSH, ricerca buffer (`SearchAddon`) e copia/incolla sicuro con bracketed paste.
 
 ### Session Manager, Split, SFTP, Tunnel & Multi-Exec
-- **Albero gerarchico con ereditarietà**: organizza le sessioni in cartelle annidate con ereditarietà automatica dello **schema colori terminale** (6 temi: *Windows Dark*, *Produzione Crimson*, *Nord*, *Dracula*, *Solarized Dark*, *Monokai Pro*) e del **tunnel SSH automatico**.
+- **Albero gerarchico con ereditarietà**: organizza le sessioni in cartelle annidate con ereditarietà automatica dello **schema colori terminale** (chiaro o scuro come l'app, sempre chiaro, sempre scuro, *Produzione Crimson*, *Nord*, *Dracula*, *Solarized Dark*, *Monokai Pro*) e del **tunnel SSH automatico**.
+- **Tema chiaro e scuro**: segue Windows oppure si fissa da **Impostazioni → Aspetto**; ogni sessione o cartella può avere il proprio.
 - **Import / Export YAML dichiarativo**: esporta e importa l'intera struttura cartelle/sessioni senza mai scrivere credenziali in chiaro.
 - **Tab stile VS Code & Split ridimensionabili**: menu contestuale sui tab, rinomina inline, split orizzontali/verticali fino a 4 pannelli con divisori trascinabili e persistenza delle sessioni al cambio tab.
 - **SFTP multiplexato (`russh-sftp`)**: browser file sulla stessa connessione SSH con **sincronizzazione bidirezionale `OSC 7`** (con pausa automatica dentro `tmux`/TUI), editor integrato e trasferimenti asincroni chunked a 64 KiB (sicuri contro i freeze su `\\Client\C$`).
@@ -90,7 +91,7 @@ Tutte le scorciatoie applicative sono confinate su `Ctrl+Shift+*` per lasciare l
 
 ## Installazione rapida (Windows 11 x64)
 
-1. Scarica `Connsole-v0.3.3-windows-x64.zip` dalla pagina [Releases](https://github.com/BartokIT/Connsole/releases/latest).
+1. Scarica `Connsole-v0.4.0-windows-x64.zip` dalla pagina [Releases](https://github.com/BartokIT/Connsole/releases/latest).
 2. Estrai l'archivio in una cartella a piacere (mantieni `Connsole.exe` e `WebView2Loader.dll` insieme).
 3. Avvia **`Connsole.exe`** (WebView2 è già preinstallato su Windows 11).
 

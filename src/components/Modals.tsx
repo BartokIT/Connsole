@@ -11,6 +11,7 @@ import {
   TerminalColorSchemeId,
   TunnelType,
 } from '../types';
+import { TerminalThemeOptions } from './TerminalThemeOptions';
 import {
   getAllTerminalThemes,
   resolveTerminalTheme,
@@ -169,15 +170,15 @@ export const SessionModal: React.FC<SessionModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-[#151922] border border-[#2D374B] rounded-lg overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#262E3D] shrink-0">
-          <h2 className="text-base font-semibold text-[#E6EDF3]">
+      <div className="w-full max-w-2xl max-h-[90vh] flex flex-col bg-surface border border-line rounded-lg overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-hairline shrink-0">
+          <h2 className="text-base font-semibold text-strong">
             {editingSession ? 'Modifica profilo sessione' : 'Nuova sessione terminale'}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 text-[#8B98AD] hover:text-white rounded cursor-pointer"
+            className="p-1 text-subtle hover:text-strong rounded cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -185,14 +186,14 @@ export const SessionModal: React.FC<SessionModalProps> = ({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs overflow-y-auto">
           <label className="block space-y-1.5">
-            <span className="text-[#9AA7BC] font-medium">Nome profilo</span>
+            <span className="text-muted font-medium">Nome profilo</span>
             <input
               type="text"
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="es. prod-worker-02"
-              className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+              className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong"
             />
           </label>
 
@@ -208,7 +209,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
 
           <div className="grid grid-cols-3 gap-3">
             <label className="space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">Protocollo</span>
+              <span className="text-muted font-medium">Protocollo</span>
               <select
                 value={protocol}
                 onChange={(e) => {
@@ -220,7 +221,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                     setPort(0);
                   }
                 }}
-                className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+                className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong"
               >
                 <option value="ssh">SSHv2 (russh)</option>
                 <option value="powershell">PowerShell (ConPTY)</option>
@@ -231,18 +232,18 @@ export const SessionModal: React.FC<SessionModalProps> = ({
             </label>
 
             <label className="space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">Host / IP</span>
+              <span className="text-muted font-medium">Host / IP</span>
               <input
                 type="text"
                 disabled={protocol !== 'ssh'}
                 value={protocol === 'ssh' ? host : 'localhost'}
                 onChange={(e) => setHost(e.target.value)}
-                className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] font-mono disabled:opacity-50"
+                className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong font-mono disabled:opacity-50"
               />
             </label>
 
             <label className="space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">Porta</span>
+              <span className="text-muted font-medium">Porta</span>
               <input
                 type="number"
                 min={1}
@@ -250,27 +251,27 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                 disabled={protocol !== 'ssh'}
                 value={protocol === 'ssh' ? port : 0}
                 onChange={(e) => setPort(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] font-mono tabular-nums disabled:opacity-50"
+                className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong font-mono tabular-nums disabled:opacity-50"
               />
             </label>
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">Utente</span>
+              <span className="text-muted font-medium">Utente</span>
               <input
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] font-mono"
+                className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong font-mono"
               />
             </label>
             <label className="space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">Archivio credenziali</span>
+              <span className="text-muted font-medium">Archivio credenziali</span>
               <select
                 value={authMethod}
                 onChange={(e) => setAuthMethod(e.target.value as AuthMethod)}
-                className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+                className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong"
               >
                 <option value="password-prompt">Senza password salvata (chiedi al terminale)</option>
                 <option value="ssh-key">Chiave privata Ed25519 / RSA</option>
@@ -283,29 +284,29 @@ export const SessionModal: React.FC<SessionModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">
-                Percorso iniziale <span className="text-[#64748B] font-normal">(opzionale)</span>
+              <span className="text-muted font-medium">
+                Percorso iniziale <span className="text-faint font-normal">(opzionale)</span>
               </span>
               <input
                 type="text"
                 value={defaultPath}
                 onChange={(e) => setDefaultPath(e.target.value)}
                 placeholder="es. /var/www"
-                className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] placeholder-[#64748B] font-mono"
+                className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong placeholder-faint font-mono"
               />
-              <span className="block text-[11px] text-[#7D8A9E]">
+              <span className="block text-[11px] text-subtle">
                 Se non viene inserito, sarà usata la home dell&apos;utente.
               </span>
             </label>
             {authMethod === 'ssh-key' && (
               <label className="space-y-1.5">
-                <span className="text-[#9AA7BC] font-medium">Percorso chiave SSH</span>
+                <span className="text-muted font-medium">Percorso chiave SSH</span>
                 <div className="flex items-center gap-1.5">
                   <input
                     type="text"
                     value={keyPath}
                     onChange={(e) => setKeyPath(e.target.value)}
-                    className="flex-1 min-w-0 px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] font-mono"
+                    className="flex-1 min-w-0 px-3 py-2 bg-canvas border border-hairline rounded text-strong font-mono"
                   />
                   <button
                     type="button"
@@ -321,9 +322,9 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                         })
                         .catch(() => {});
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-2 bg-[#1C222E] hover:bg-[#262F40] border border-[#2D374B] text-[#E6EDF3] rounded cursor-pointer shrink-0"
+                    className="inline-flex items-center gap-1 px-2.5 py-2 bg-elevated hover:bg-selected border border-line text-strong rounded cursor-pointer shrink-0"
                   >
-                    <FolderOpen className="w-3.5 h-3.5 text-[#4CC2FF]" />
+                    <FolderOpen className="w-3.5 h-3.5 text-accent" />
                     <span>Sfoglia</span>
                   </button>
                 </div>
@@ -332,7 +333,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
             {protocol === 'ssh' &&
               (authMethod === 'credential-manager' || authMethod === 'portable-vault') && (
                 <label className="space-y-1.5">
-                  <span className="text-[#9AA7BC] font-medium">
+                  <span className="text-muted font-medium">
                     Password ({authMethod === 'credential-manager' ? 'Windows DPAPI' : 'Portable Vault'})
                   </span>
                   <input
@@ -347,16 +348,16 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                           ? 'Al salvataggio chiede la master password'
                           : 'Salvata cifrata in Windows (mai in SQLite/YAML)'
                     }
-                    className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] placeholder-[#64748B]"
+                    className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong placeholder-faint"
                   />
                 </label>
               )}
           </div>
 
           {/* Inheritable Terminal Color Scheme & Bastion / Jump Host */}
-          <div className="p-3 bg-[#11151D] border border-[#262E3D] rounded space-y-3">
+          <div className="p-3 bg-surface border border-hairline rounded space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-[#C9D4E3]">
+              <span className="text-[11px] font-medium text-soft">
                 Aspetto terminale &amp; Bastion Host (ereditabili da cartella)
               </span>
               <span className="flex items-center gap-1" title={`Anteprima: ${activePreviewTheme.name}`}>
@@ -371,11 +372,11 @@ export const SessionModal: React.FC<SessionModalProps> = ({
 
             <div className="grid grid-cols-2 gap-3">
               <label className="space-y-1.5">
-                <span className="text-[#9AA7BC] font-medium">Schema colori terminale</span>
+                <span className="text-muted font-medium">Tema del terminale</span>
                 <select
                   value={colorScheme}
                   onChange={(e) => setColorScheme(e.target.value)}
-                  className="w-full px-2.5 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+                  className="w-full px-2.5 py-2 bg-canvas border border-hairline rounded text-strong"
                 >
                   <option value="">
                     Eredita ({inheritedThemeSpec.name}
@@ -384,21 +385,17 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                       : ''}
                     )
                   </option>
-                  {allThemes.map((theme) => (
-                    <option key={theme.id} value={theme.id}>
-                      {theme.name}{theme.isCustom ? ' (Personalizzato)' : ''}
-                    </option>
-                  ))}
+                  <TerminalThemeOptions themes={allThemes} />
                 </select>
               </label>
 
               <label className="space-y-1.5">
-                <span className="text-[#9AA7BC] font-medium">Bastion / Jump Host (ProxyJump)</span>
+                <span className="text-muted font-medium">Bastion / Jump Host (ProxyJump)</span>
                 <select
                   disabled={protocol !== 'ssh'}
                   value={bastionSessionId}
                   onChange={(e) => setBastionSessionId(e.target.value)}
-                  className="w-full px-2.5 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] disabled:opacity-50"
+                  className="w-full px-2.5 py-2 bg-canvas border border-hairline rounded text-strong disabled:opacity-50"
                 >
                   <option value="">
                     Eredita (
@@ -417,12 +414,12 @@ export const SessionModal: React.FC<SessionModalProps> = ({
               </label>
             </div>
 
-            <div className="space-y-1.5 pt-1 border-t border-[#222A39]">
+            <div className="space-y-1.5 pt-1 border-t border-hairline">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#9AA7BC] font-medium">
+                <span className="text-muted font-medium">
                   Colore identificativo (scheda e pallino elenco)
                 </span>
-                <span className="text-[10.5px] text-[#7D8A9E]">
+                <span className="text-[10.5px] text-subtle">
                   {accentColor === 'none'
                     ? 'Nessuno'
                     : accentColor
@@ -438,8 +435,8 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                   onClick={() => setAccentColor('')}
                   className={`px-2 py-1 text-[11px] rounded border cursor-pointer ${
                     accentColor === ''
-                      ? 'bg-[#1D2535] border-[#4CC2FF] text-white font-medium'
-                      : 'bg-[#0D1016] border-[#262E3D] text-[#9AA7BC] hover:text-white'
+                      ? 'bg-hover border-accent text-strong font-medium'
+                      : 'bg-canvas border-hairline text-muted hover:text-strong'
                   }`}
                 >
                   {inherited.accentColor ? 'Eredita' : 'Nessuno'}
@@ -450,8 +447,8 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                     onClick={() => setAccentColor('none')}
                     className={`px-2 py-1 text-[11px] rounded border cursor-pointer ${
                       accentColor === 'none'
-                        ? 'bg-[#1D2535] border-[#4CC2FF] text-white font-medium'
-                        : 'bg-[#0D1016] border-[#262E3D] text-[#9AA7BC] hover:text-white'
+                        ? 'bg-hover border-accent text-strong font-medium'
+                        : 'bg-canvas border-hairline text-muted hover:text-strong'
                     }`}
                   >
                     Nessuno
@@ -473,7 +470,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                 ))}
                 <label
                   title="Scegli colore personalizzato"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 bg-[#0D1016] border border-[#262E3D] rounded text-[11px] text-[#9AA7BC] hover:text-white cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 bg-canvas border border-hairline rounded text-[11px] text-muted hover:text-strong cursor-pointer"
                 >
                   <input
                     type="color"
@@ -492,43 +489,43 @@ export const SessionModal: React.FC<SessionModalProps> = ({
           </div>
 
           {/* PTY & TUI Compatibility Options */}
-          <div className="p-3 bg-[#11151D] border border-[#262E3D] rounded space-y-2">
-            <div className="text-[11px] font-medium text-[#C9D4E3]">
+          <div className="p-3 bg-surface border border-hairline rounded space-y-2">
+            <div className="text-[11px] font-medium text-soft">
               Opzioni PTY per tmux &amp; Textual (TERM=xterm-256color)
             </div>
             <div className="flex flex-wrap items-center gap-5">
-              <label className="flex items-center gap-2 text-[#9AA7BC] cursor-pointer">
+              <label className="flex items-center gap-2 text-muted cursor-pointer">
                 <input
                   type="checkbox"
                   checked={trueColor}
                   onChange={(e) => setTrueColor(e.target.checked)}
-                  className="accent-[#4CC2FF]"
+                  className="accent-accent"
                 />
                 <span>COLORTERM=truecolor (24-bit)</span>
               </label>
-              <label className="flex items-center gap-2 text-[#9AA7BC] cursor-pointer">
+              <label className="flex items-center gap-2 text-muted cursor-pointer">
                 <input
                   type="checkbox"
                   checked={osc52Clipboard}
                   onChange={(e) => setOsc52Clipboard(e.target.checked)}
-                  className="accent-[#4CC2FF]"
+                  className="accent-accent"
                 />
                 <span>Clipboard remota OSC 52</span>
               </label>
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#262E3D]">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-hairline">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs text-[#9AA7BC] hover:text-white rounded cursor-pointer"
+              className="px-4 py-2 text-xs text-muted hover:text-strong rounded cursor-pointer"
             >
               Annulla
             </button>
             <button
               type="submit"
-              className="px-4 py-2 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold text-xs rounded cursor-pointer"
+              className="px-4 py-2 bg-accent hover:bg-accent-strong text-on-accent font-semibold text-xs rounded cursor-pointer"
             >
               {editingSession ? 'Salva modifiche' : 'Crea e connetti'}
             </button>
@@ -571,13 +568,13 @@ export const SftpEditorModal: React.FC<SftpEditorModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-3xl h-[75vh] flex flex-col bg-[#151922] border border-[#2D374B] rounded-lg overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[#262E3D] shrink-0">
+      <div className="w-full max-w-3xl h-[75vh] flex flex-col bg-surface border border-line rounded-lg overflow-hidden">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-hairline shrink-0">
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-[#E6EDF3] truncate">
+            <div className="text-sm font-semibold text-strong truncate">
               Editor SFTP · {fileState.fileName}
             </div>
-            <div className="text-xs font-mono text-[#7D8A9E] truncate">
+            <div className="text-xs font-mono text-subtle truncate">
               {fileState.sessionName}:{fileState.fullPath} · {lineCount} righe
               {isDirty ? ' · Modificato' : ''}
             </div>
@@ -589,7 +586,7 @@ export const SftpEditorModal: React.FC<SftpEditorModalProps> = ({
                 onSaveFile(fileState.sessionId, fileState.fullPath, draft);
                 onClose();
               }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold text-xs rounded cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-accent hover:bg-accent-strong text-on-accent font-semibold text-xs rounded cursor-pointer"
             >
               <Save className="w-3.5 h-3.5" />
               Salva su server
@@ -597,7 +594,7 @@ export const SftpEditorModal: React.FC<SftpEditorModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 text-[#8B98AD] hover:text-white rounded cursor-pointer"
+              className="p-1.5 text-subtle hover:text-strong rounded cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -608,7 +605,7 @@ export const SftpEditorModal: React.FC<SftpEditorModalProps> = ({
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           spellCheck={false}
-          className="flex-1 w-full p-4 bg-[#0A0D12] text-[#D8E1EB] font-mono text-xs leading-relaxed resize-none outline-none"
+          className="flex-1 w-full p-4 bg-terminal text-fg font-mono text-xs leading-relaxed resize-none outline-none"
         />
       </div>
     </div>
@@ -687,15 +684,15 @@ export const TunnelModal: React.FC<TunnelModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-md bg-[#151922] border border-[#2D374B] rounded-lg overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#262E3D]">
-          <h2 className="text-base font-semibold text-[#E6EDF3]">
+      <div className="w-full max-w-md bg-surface border border-line rounded-lg overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-hairline">
+          <h2 className="text-base font-semibold text-strong">
             {editingTunnel ? 'Modifica Tunnel SSH' : 'Nuovo Tunnel SSH'}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 text-[#8B98AD] hover:text-white rounded cursor-pointer"
+            className="p-1 text-subtle hover:text-strong rounded cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -703,24 +700,24 @@ export const TunnelModal: React.FC<TunnelModalProps> = ({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs">
           <label className="block space-y-1.5">
-            <span className="text-[#9AA7BC] font-medium">Nome regola</span>
+            <span className="text-muted font-medium">Nome regola</span>
             <input
               type="text"
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="es. Redis Produzione"
-              className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+              className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong"
             />
           </label>
 
           <div className="grid grid-cols-2 gap-3">
             <label className="space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">Server SSH (Bastion)</span>
+              <span className="text-muted font-medium">Server SSH (Bastion)</span>
               <select
                 value={sessionId}
                 onChange={(e) => setSessionId(e.target.value)}
-                className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+                className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong"
               >
                 {sshSessions.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -731,11 +728,11 @@ export const TunnelModal: React.FC<TunnelModalProps> = ({
             </label>
 
             <label className="space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">Modalità forwarding</span>
+              <span className="text-muted font-medium">Modalità forwarding</span>
               <select
                 value={type}
                 onChange={(e) => setType(e.target.value as TunnelType)}
-                className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+                className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong"
               >
                 <option value="local">Local Forwarding (-L)</option>
                 <option value="remote">Remote Forwarding (-R)</option>
@@ -746,30 +743,30 @@ export const TunnelModal: React.FC<TunnelModalProps> = ({
 
           <div className="grid grid-cols-3 gap-3">
             <label className="space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">Porta locale</span>
+              <span className="text-muted font-medium">Porta locale</span>
               <input
                 type="number"
                 min={1024}
                 max={65535}
                 value={localPort}
                 onChange={(e) => setLocalPort(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] font-mono tabular-nums"
+                className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong font-mono tabular-nums"
               />
             </label>
 
             <label className="space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">Host target</span>
+              <span className="text-muted font-medium">Host target</span>
               <input
                 type="text"
                 disabled={type === 'dynamic'}
                 value={type === 'dynamic' ? 'dynamic' : remoteHost}
                 onChange={(e) => setRemoteHost(e.target.value)}
-                className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] font-mono disabled:opacity-40"
+                className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong font-mono disabled:opacity-40"
               />
             </label>
 
             <label className="space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">Porta target</span>
+              <span className="text-muted font-medium">Porta target</span>
               <input
                 type="number"
                 min={1}
@@ -777,45 +774,45 @@ export const TunnelModal: React.FC<TunnelModalProps> = ({
                 disabled={type === 'dynamic'}
                 value={type === 'dynamic' ? 0 : remotePort}
                 onChange={(e) => setRemotePort(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] font-mono tabular-nums disabled:opacity-40"
+                className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong font-mono tabular-nums disabled:opacity-40"
               />
             </label>
           </div>
 
-          <label className="flex items-start gap-2.5 p-2.5 bg-[#11151D] border border-[#262E3D] rounded cursor-pointer">
+          <label className="flex items-start gap-2.5 p-2.5 bg-surface border border-hairline rounded cursor-pointer">
             <input
               type="checkbox"
               checked={autoStart}
               onChange={(e) => setAutoStart(e.target.checked)}
-              className="accent-[#4CC2FF] mt-0.5"
+              className="accent-accent mt-0.5"
             />
             <span className="space-y-0.5">
-              <span className="block text-[#E6EDF3] font-medium">
+              <span className="block text-strong font-medium">
                 Avvio automatico (Autostart)
               </span>
-              <span className="block text-[11px] text-[#8B98AD]">
+              <span className="block text-[11px] text-subtle">
                 Avvia automaticamente questo tunnel appena la sessione SSH associata si connette.
               </span>
             </span>
           </label>
 
           {citrixRdshMode && (
-            <div className="p-2.5 bg-[#1C222E] border border-[#F59E0B]/40 rounded text-[11px] text-[#FBBF24]">
+            <div className="p-2.5 bg-elevated border border-warning/40 rounded text-[11px] text-warning">
               In modalità Citrix/RDSH la porta locale verrà allocata dinamicamente su porta effimera per prevenire conflitti con altri utenti connessi allo stesso Terminal Server.
             </div>
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#262E3D]">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-hairline">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs text-[#9AA7BC] hover:text-white rounded cursor-pointer"
+              className="px-4 py-2 text-xs text-muted hover:text-strong rounded cursor-pointer"
             >
               Annulla
             </button>
             <button
               type="submit"
-              className="px-4 py-2 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold text-xs rounded cursor-pointer"
+              className="px-4 py-2 bg-accent hover:bg-accent-strong text-on-accent font-semibold text-xs rounded cursor-pointer"
             >
               {editingTunnel ? 'Salva modifiche' : 'Salva tunnel'}
             </button>
@@ -924,15 +921,15 @@ export const FolderModal: React.FC<FolderModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="w-full max-w-md max-h-[90vh] flex flex-col bg-[#151922] border border-[#2D374B] rounded-lg overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#262E3D] shrink-0">
-          <h2 className="text-base font-semibold text-[#E6EDF3]">
+      <div className="w-full max-w-md max-h-[90vh] flex flex-col bg-surface border border-line rounded-lg overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-hairline shrink-0">
+          <h2 className="text-base font-semibold text-strong">
             {editingFolder ? 'Impostazioni cartella' : 'Nuova cartella sessioni'}
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 text-[#8B98AD] hover:text-white rounded cursor-pointer"
+            className="p-1 text-subtle hover:text-strong rounded cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -940,14 +937,14 @@ export const FolderModal: React.FC<FolderModalProps> = ({
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs overflow-y-auto">
           <label className="block space-y-1.5">
-            <span className="text-[#9AA7BC] font-medium">Nome cartella</span>
+            <span className="text-muted font-medium">Nome cartella</span>
             <input
               type="text"
               required
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="es. Produzione, Clienti EU..."
-              className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+              className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong"
               autoFocus
             />
           </label>
@@ -963,9 +960,9 @@ export const FolderModal: React.FC<FolderModalProps> = ({
             maxHeightClass="max-h-40"
           />
 
-          <div className="p-3 bg-[#11151D] border border-[#262E3D] rounded space-y-3">
+          <div className="p-3 bg-surface border border-hairline rounded space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-[#C9D4E3]">
+              <span className="text-[11px] font-medium text-soft">
                 Impostazioni ereditate da sottocartelle e sessioni
               </span>
               <span className="flex items-center gap-1" title={`Tema: ${activePreviewTheme.name}`}>
@@ -979,11 +976,11 @@ export const FolderModal: React.FC<FolderModalProps> = ({
             </div>
 
             <label className="block space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">Schema colori terminale</span>
+              <span className="text-muted font-medium">Tema del terminale</span>
               <select
                 value={colorScheme}
                 onChange={(e) => setColorScheme(e.target.value)}
-                className="w-full px-2.5 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+                className="w-full px-2.5 py-2 bg-canvas border border-hairline rounded text-strong"
               >
                 <option value="">
                   Eredita ({inheritedTheme.name}
@@ -992,22 +989,18 @@ export const FolderModal: React.FC<FolderModalProps> = ({
                     : ''}
                   )
                 </option>
-                {allThemes.map((theme) => (
-                  <option key={theme.id} value={theme.id}>
-                    {theme.name}{theme.isCustom ? ' (Personalizzato)' : ''}
-                  </option>
-                ))}
+                <TerminalThemeOptions themes={allThemes} />
               </select>
             </label>
 
             <label className="block space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium">
+              <span className="text-muted font-medium">
                 Bastion / Jump Host (ProxyJump)
               </span>
               <select
                 value={bastionSessionId}
                 onChange={(e) => setBastionSessionId(e.target.value)}
-                className="w-full px-2.5 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3]"
+                className="w-full px-2.5 py-2 bg-canvas border border-hairline rounded text-strong"
               >
                 <option value="">
                   Eredita (
@@ -1026,7 +1019,7 @@ export const FolderModal: React.FC<FolderModalProps> = ({
             </label>
 
             <div className="space-y-1.5">
-              <span className="text-[#9AA7BC] font-medium block">
+              <span className="text-muted font-medium block">
                 Colore identificativo (ereditato dalle sessioni)
               </span>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -1035,8 +1028,8 @@ export const FolderModal: React.FC<FolderModalProps> = ({
                   onClick={() => setAccentColor('')}
                   className={`px-2 py-1 text-[11px] rounded border cursor-pointer ${
                     accentColor === ''
-                      ? 'bg-[#1D2535] border-[#4CC2FF] text-white font-medium'
-                      : 'bg-[#0D1016] border-[#262E3D] text-[#9AA7BC] hover:text-white'
+                      ? 'bg-hover border-accent text-strong font-medium'
+                      : 'bg-canvas border-hairline text-muted hover:text-strong'
                   }`}
                 >
                   {inherited.accentColor ? 'Eredita' : 'Nessuno'}
@@ -1059,17 +1052,17 @@ export const FolderModal: React.FC<FolderModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 pt-2 border-t border-[#262E3D]">
+          <div className="flex items-center justify-end gap-2 pt-2 border-t border-hairline">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs text-[#9AA7BC] hover:text-white rounded cursor-pointer"
+              className="px-4 py-2 text-xs text-muted hover:text-strong rounded cursor-pointer"
             >
               Annulla
             </button>
             <button
               type="submit"
-              className="px-4 py-2 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold text-xs rounded cursor-pointer"
+              className="px-4 py-2 bg-accent hover:bg-accent-strong text-on-accent font-semibold text-xs rounded cursor-pointer"
             >
               {editingFolder ? 'Salva impostazioni' : 'Crea cartella'}
             </button>

@@ -8,7 +8,7 @@ import {
   Search,
   Square,
 } from 'lucide-react';
-import appLogo from '../assets/images/connsole-logo.png';
+import { ConnsoleLogo } from './ConnsoleLogo';
 import {
   buildBlueprintMarkdown,
   CITRIX_CHECKLIST,
@@ -67,23 +67,23 @@ function CodeBlock({
   };
 
   return (
-    <div className="border border-[#262E3D] rounded-md overflow-hidden bg-[#0A0D12]">
-      <div className="flex items-center justify-between px-4 py-2 bg-[#151922] border-b border-[#262E3D] text-xs">
-        <div className="flex items-center gap-2 text-[#C9D4E3] font-medium">
+    <div className="border border-hairline rounded-md overflow-hidden bg-terminal">
+      <div className="flex items-center justify-between px-4 py-2 bg-surface border-b border-hairline text-xs">
+        <div className="flex items-center gap-2 text-soft font-medium">
           <span>{title}</span>
-          <span className="text-[#566378]" aria-hidden="true">·</span>
-          <span className="text-[#7D8A9E] font-mono text-[11px]">{language}</span>
+          <span className="text-faint" aria-hidden="true">·</span>
+          <span className="text-subtle font-mono text-[11px]">{language}</span>
         </div>
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs text-[#C9D4E3] hover:text-white bg-[#1C222E] border border-[#2D374B] rounded cursor-pointer whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs text-soft hover:text-strong bg-elevated border border-line rounded cursor-pointer whitespace-nowrap"
         >
-          {copied ? <Check className="w-3.5 h-3.5 text-[#4ADE80]" /> : <Copy className="w-3.5 h-3.5" />}
+          {copied ? <Check className="w-3.5 h-3.5 text-success" /> : <Copy className="w-3.5 h-3.5" />}
           {copied ? 'Copiato' : 'Copia codice'}
         </button>
       </div>
-      <pre className="p-4 overflow-x-auto text-xs leading-relaxed font-mono text-[#D8E1EB]">
+      <pre className="p-4 overflow-x-auto text-xs leading-relaxed font-mono text-fg">
         <code>{code}</code>
       </pre>
     </div>
@@ -149,24 +149,19 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
   };
 
   return (
-    <div className="flex flex-1 min-h-0 bg-[#0D1016]">
+    <div className="flex flex-1 min-h-0 bg-canvas">
       {/* Blueprint Index Sidebar */}
-      <aside className="w-[272px] shrink-0 bg-[#151922] border-r border-[#262E3D] flex flex-col justify-between min-h-0">
+      <aside className="w-[272px] shrink-0 bg-surface border-r border-hairline flex flex-col justify-between min-h-0">
         <div className="p-4 space-y-4 overflow-y-auto">
           <div className="flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-md overflow-hidden border border-[#30405A] bg-[#12161F] shrink-0 flex items-center justify-center">
-              <img
-                src={appLogo}
-                alt="Logo Connsole"
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-contain p-1"
-              />
+            <span className="w-9 h-9 rounded-md overflow-hidden border border-line bg-surface shrink-0 flex items-center justify-center">
+              <ConnsoleLogo label="Logo Connsole" className="w-full h-full p-1" />
             </span>
             <div className="min-w-0 space-y-0.5">
-              <h2 className="text-sm font-semibold text-[#E6EDF3] truncate">
+              <h2 className="text-sm font-semibold text-strong truncate">
                 Connsole · Blueprint
               </h2>
-              <p className="text-[11px] text-[#8B98AD] truncate">
+              <p className="text-[11px] text-subtle truncate">
                 Rust + Tauri v2 · ConPTY · RDSH
               </p>
             </div>
@@ -182,11 +177,11 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
                   onClick={() => onSelectSection(sec.id)}
                   className={`w-full flex items-center gap-2.5 px-3 py-2 rounded text-left text-xs transition-colors cursor-pointer ${
                     active
-                      ? 'bg-[#1C222E] text-[#4CC2FF] font-medium border border-[#2D374B]'
-                      : 'text-[#9AA7BC] hover:text-[#E6EDF3] hover:bg-[#1A202B] border border-transparent'
+                      ? 'bg-elevated text-accent font-medium border border-line'
+                      : 'text-muted hover:text-strong hover:bg-elevated border border-transparent'
                   }`}
                 >
-                  <span className="font-mono text-[11px] text-[#6E7C91] tabular-nums">
+                  <span className="font-mono text-[11px] text-faint tabular-nums">
                     {sec.index}
                   </span>
                   <span className="truncate">{sec.label}</span>
@@ -196,11 +191,11 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
           </nav>
         </div>
 
-        <div className="p-4 border-t border-[#262E3D] space-y-2 shrink-0">
+        <div className="p-4 border-t border-hairline space-y-2 shrink-0">
           <button
             type="button"
             onClick={handleExportMarkdown}
-            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 bg-[#4CC2FF] hover:bg-[#70D0FF] text-[#0D1016] font-semibold text-xs rounded cursor-pointer whitespace-nowrap"
+            className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 bg-accent hover:bg-accent-strong text-on-accent font-semibold text-xs rounded cursor-pointer whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
             Esporta Specifica (.md)
@@ -214,20 +209,20 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
           {/* SECTION 01: SYSTEM ARCHITECTURE */}
           {activeSection === 'architecture' && (
             <section className="space-y-6">
-              <div className="space-y-2 border-b border-[#262E3D] pb-5">
-                <div className="text-xs text-[#8B98AD]">
+              <div className="space-y-2 border-b border-hairline pb-5">
+                <div className="text-xs text-subtle">
                   01 · Architettura di Sistema · Target Windows 11 &amp; Windows Server RDSH
                 </div>
-                <h1 className="text-2xl font-bold text-[#E6EDF3]">
+                <h1 className="text-2xl font-bold text-strong">
                   Core nativo Rust + Tauri v2 per client terminale all-in-one
                 </h1>
-                <p className="text-sm text-[#9AA7BC] leading-relaxed">
+                <p className="text-sm text-muted leading-relaxed">
                   Connsole separa il motore di rete e pseudo-terminale (scritto in Rust su runtime asincrono Tokio) dal livello di presentazione (WebView2 + React + xterm.js). Questa scelta riduce l&apos;impronta RAM a ~35–55 MB per istanza — un fattore decisivo rispetto a Electron quando si aprono decine di sessioni o si esegue l&apos;app su farm Citrix multi-utente.
                 </p>
               </div>
 
-              <div className="border border-[#262E3D] rounded-md bg-[#0A0D12] p-5 overflow-x-auto">
-                <pre className="font-mono text-xs leading-relaxed text-[#C9D4E3]">
+              <div className="border border-hairline rounded-md bg-terminal p-5 overflow-x-auto">
+                <pre className="font-mono text-xs leading-relaxed text-soft">
 {`┌───────────────────────────────────────────────────────────────────────────┐
 │         Windows 11 Desktop  /  Citrix VDA Seamless Session (RDSH)         │
 ├───────────────────────────────────────────────────────────────────────────┤
@@ -254,27 +249,27 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="p-4 bg-[#151922] border border-[#262E3D] rounded-md space-y-2">
-                  <div className="text-sm font-semibold text-[#E6EDF3]">
+                <div className="p-4 bg-surface border border-hairline rounded-md space-y-2">
+                  <div className="text-sm font-semibold text-strong">
                     Multiplexing SSH Reale
                   </div>
-                  <p className="text-xs text-[#9AA7BC] leading-relaxed">
+                  <p className="text-xs text-muted leading-relaxed">
                     Una singola sessione TCP `russh` apre simultaneamente il canale shell PTY, il sottosistema SFTP sincronizzato e i canali di port forwarding senza richiedere una seconda autenticazione.
                   </p>
                 </div>
-                <div className="p-4 bg-[#151922] border border-[#262E3D] rounded-md space-y-2">
-                  <div className="text-sm font-semibold text-[#E6EDF3]">
+                <div className="p-4 bg-surface border border-hairline rounded-md space-y-2">
+                  <div className="text-sm font-semibold text-strong">
                     ConPTY Nativo Windows
                   </div>
-                  <p className="text-xs text-[#9AA7BC] leading-relaxed">
+                  <p className="text-xs text-muted leading-relaxed">
                     Le shell locali (PowerShell 7, WSL2, CMD) usano la Pseudo Console nativa di Windows 10/11 e Windows Server 2019+, eliminando wrapper legacy come WinPTY.
                   </p>
                 </div>
-                <div className="p-4 bg-[#151922] border border-[#262E3D] rounded-md space-y-2">
-                  <div className="text-sm font-semibold text-[#E6EDF3]">
+                <div className="p-4 bg-surface border border-hairline rounded-md space-y-2">
+                  <div className="text-sm font-semibold text-strong">
                     Basso Consumo su VDA
                   </div>
-                  <p className="text-xs text-[#9AA7BC] leading-relaxed">
+                  <p className="text-xs text-muted leading-relaxed">
                     Binario unico da ~12 MB condiviso in sola lettura in Program Files con profilo WebView2 isolato per sessione utente e renderer adattivo per ambienti Citrix senza vGPU.
                   </p>
                 </div>
@@ -285,15 +280,15 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
           {/* SECTION 02: TMUX & TEXTUAL TUI COMPATIBILITY */}
           {activeSection === 'tui-compat' && (
             <section className="space-y-6">
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#262E3D] pb-5">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-hairline pb-5">
                 <div className="space-y-2 max-w-2xl">
-                  <div className="text-xs text-[#8B98AD]">
+                  <div className="text-xs text-subtle">
                     02 · Motore PTY &amp; Emulazione Terminale · Full TUI Compliance
                   </div>
-                  <h1 className="text-2xl font-bold text-[#E6EDF3]">
+                  <h1 className="text-2xl font-bold text-strong">
                     Supporto integrale per tmux e framework a widget CLI (Textual)
                   </h1>
-                  <p className="text-sm text-[#9AA7BC] leading-relaxed">
+                  <p className="text-sm text-muted leading-relaxed">
                     Applicazioni come Python Textual, Ratatui, Bubble Tea e tmux richiedono emulazione Xterm completa: colori TrueColor a 24 bit, eventi mouse SGR, alternate screen buffer, resize SIGWINCH istantaneo e streaming binario privo di jitter.
                   </p>
                 </div>
@@ -301,15 +296,15 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onJumpToPrototypeDemo('tmux')}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#1C222E] hover:bg-[#252E40] border border-[#2D374B] text-xs font-medium text-[#E6EDF3] rounded cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-elevated hover:bg-selected border border-line text-xs font-medium text-strong rounded cursor-pointer whitespace-nowrap"
                   >
-                    <ExternalLink className="w-3.5 h-3.5 text-[#4CC2FF]" />
+                    <ExternalLink className="w-3.5 h-3.5 text-accent" />
                     Prova demo tmux
                   </button>
                   <button
                     type="button"
                     onClick={() => onJumpToPrototypeDemo('textual')}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-[#4CC2FF] hover:bg-[#70D0FF] text-xs font-semibold text-[#0D1016] rounded cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 bg-accent hover:bg-accent-strong text-xs font-semibold text-on-accent rounded cursor-pointer whitespace-nowrap"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     Prova demo Textual
@@ -317,26 +312,26 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
                 </div>
               </div>
 
-              <div className="border border-[#262E3D] rounded-md overflow-hidden bg-[#151922]">
+              <div className="border border-hairline rounded-md overflow-hidden bg-surface">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[#11151D] border-b border-[#262E3D] text-[#8B98AD]">
+                    <tr className="bg-surface border-b border-hairline text-subtle">
                       <th className="py-2.5 px-4 font-medium">Requisito TUI</th>
                       <th className="py-2.5 px-4 font-medium">Sequenza / Protocollo</th>
                       <th className="py-2.5 px-4 font-medium">Implementazione Connsole</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#222A38]">
+                  <tbody className="divide-y divide-hairline">
                     {TUI_CAPABILITIES.map((row) => (
-                      <tr key={row.capability} className="hover:bg-[#19202D]">
+                      <tr key={row.capability} className="hover:bg-elevated">
                         <td className="py-3 px-4 align-top">
-                          <div className="font-medium text-[#E6EDF3]">{row.capability}</div>
-                          <div className="text-[11px] text-[#7D8A9E] mt-0.5">{row.requiredBy}</div>
+                          <div className="font-medium text-strong">{row.capability}</div>
+                          <div className="text-[11px] text-subtle mt-0.5">{row.requiredBy}</div>
                         </td>
-                        <td className="py-3 px-4 align-top font-mono text-[11px] text-[#7DD3FC]">
+                        <td className="py-3 px-4 align-top font-mono text-[11px] text-info">
                           {row.sequence}
                         </td>
-                        <td className="py-3 px-4 align-top text-[#C9D4E3] leading-relaxed">
+                        <td className="py-3 px-4 align-top text-soft leading-relaxed">
                           {row.implementation}
                         </td>
                       </tr>
@@ -345,12 +340,12 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
                 </table>
               </div>
 
-              <div className="p-4 bg-[#151922] border border-[#262E3D] rounded-md space-y-2">
-                <div className="text-sm font-semibold text-[#E6EDF3]">
+              <div className="p-4 bg-surface border border-hairline rounded-md space-y-2">
+                <div className="text-sm font-semibold text-strong">
                   Regola d&apos;oro per le scorciatoie da tastiera e SFTP in TUI
                 </div>
-                <p className="text-xs text-[#9AA7BC] leading-relaxed">
-                  Tutte le scorciatoie di Connsole (nuova tab, split, copia/incolla, multi-exec) vanno confinate al prefisso <span className="font-mono text-[#E6EDF3]">Ctrl+Shift+*</span>. In questo modo <span className="font-mono text-[#E6EDF3]">Ctrl+B</span> (prefisso tmux), <span className="font-mono text-[#E6EDF3]">Alt+Frecce</span>, <span className="font-mono text-[#E6EDF3]">Tab</span>, <span className="font-mono text-[#E6EDF3]">Esc</span> e <span className="font-mono text-[#E6EDF3]">F1–F12</span> raggiungono intatti il processo remoto. Inoltre, quando il buffer entra in Alternate Screen (<span className="font-mono text-[#E6EDF3]">?1049h</span>), la sincronizzazione automatica SFTP si mette in pausa in modo trasparente.
+                <p className="text-xs text-muted leading-relaxed">
+                  Tutte le scorciatoie di Connsole (nuova tab, split, copia/incolla, multi-exec) vanno confinate al prefisso <span className="font-mono text-strong">Ctrl+Shift+*</span>. In questo modo <span className="font-mono text-strong">Ctrl+B</span> (prefisso tmux), <span className="font-mono text-strong">Alt+Frecce</span>, <span className="font-mono text-strong">Tab</span>, <span className="font-mono text-strong">Esc</span> e <span className="font-mono text-strong">F1–F12</span> raggiungono intatti il processo remoto. Inoltre, quando il buffer entra in Alternate Screen (<span className="font-mono text-strong">?1049h</span>), la sincronizzazione automatica SFTP si mette in pausa in modo trasparente.
                 </p>
               </div>
 
@@ -366,22 +361,22 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
           {/* SECTION 03: CITRIX & TERMINAL SERVER (RDSH) */}
           {activeSection === 'citrix-rdsh' && (
             <section className="space-y-6">
-              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#262E3D] pb-5">
+              <div className="flex flex-wrap items-start justify-between gap-4 border-b border-hairline pb-5">
                 <div className="space-y-2 max-w-2xl">
-                  <div className="text-xs text-[#8B98AD]">
+                  <div className="text-xs text-subtle">
                     03 · Deployment Enterprise · Citrix Virtual Apps / Windows Server RDSH
                   </div>
-                  <h1 className="text-2xl font-bold text-[#E6EDF3]">
+                  <h1 className="text-2xl font-bold text-strong">
                     Peculiarità tecniche per Terminal Server Citrix multi-utente
                   </h1>
-                  <p className="text-sm text-[#9AA7BC] leading-relaxed">
+                  <p className="text-sm text-muted leading-relaxed">
                     Esporre un&apos;app Rust + Tauri v2 tramite Citrix Virtual Apps introduce vincoli critici su GPU, banda grafica ICA/HDX, profili roaming UPM/FSLogix e condivisione dello stack TCP/IP tra utenti sullo stesso VDA.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onJumpToPrototypeDemo('citrix')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#4CC2FF] hover:bg-[#70D0FF] text-xs font-semibold text-[#0D1016] rounded cursor-pointer whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-accent hover:bg-accent-strong text-xs font-semibold text-on-accent rounded cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   Attiva Modalità Citrix nel Prototipo
@@ -389,16 +384,16 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
               </div>
 
               {/* Interactive Golden Image Readiness Checklist */}
-              <div className="border border-[#262E3D] rounded-md bg-[#151922] overflow-hidden">
-                <div className="flex items-center justify-between px-4 py-3 bg-[#11151D] border-b border-[#262E3D]">
-                  <div className="text-xs font-semibold text-[#E6EDF3]">
+              <div className="border border-hairline rounded-md bg-surface overflow-hidden">
+                <div className="flex items-center justify-between px-4 py-3 bg-surface border-b border-hairline">
+                  <div className="text-xs font-semibold text-strong">
                     Checklist di predisposizione Golden Image &amp; Runtime Citrix
                   </div>
-                  <div className="text-xs font-mono text-[#8B98AD] tabular-nums">
+                  <div className="text-xs font-mono text-subtle tabular-nums">
                     {completedCitrixCount} / {CITRIX_CHECKLIST.length} verificati
                   </div>
                 </div>
-                <div className="divide-y divide-[#222A38]">
+                <div className="divide-y divide-hairline">
                   {CITRIX_CHECKLIST.map((item) => {
                     const checked = !!checkedCitrixIds[item.id];
                     return (
@@ -406,40 +401,40 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
                         key={item.id}
                         type="button"
                         onClick={() => toggleCitrixCheck(item.id)}
-                        className="w-full flex items-start gap-3 px-4 py-3.5 text-left hover:bg-[#19202D] cursor-pointer"
+                        className="w-full flex items-start gap-3 px-4 py-3.5 text-left hover:bg-elevated cursor-pointer"
                       >
-                        <span className="mt-0.5 text-[#4CC2FF] shrink-0">
+                        <span className="mt-0.5 text-accent shrink-0">
                           {checked ? (
                             <CheckSquare className="w-4 h-4" />
                           ) : (
-                            <Square className="w-4 h-4 text-[#6E7C91]" />
+                            <Square className="w-4 h-4 text-faint" />
                           )}
                         </span>
                         <div className="flex-1 min-w-0 space-y-1">
                           <div className="flex flex-wrap items-center gap-2 text-xs">
                             <span
                               className={`font-semibold ${
-                                checked ? 'text-[#8B98AD] line-through' : 'text-[#E6EDF3]'
+                                checked ? 'text-subtle line-through' : 'text-strong'
                               }`}
                             >
                               {item.title}
                             </span>
-                            <span className="text-[#566378]" aria-hidden="true">·</span>
-                            <span className="text-[#8B98AD]">{item.area}</span>
-                            <span className="text-[#566378]" aria-hidden="true">·</span>
+                            <span className="text-faint" aria-hidden="true">·</span>
+                            <span className="text-subtle">{item.area}</span>
+                            <span className="text-faint" aria-hidden="true">·</span>
                             <span
                               className={
                                 item.severity === 'Critico'
-                                  ? 'text-[#F87171] font-medium'
+                                  ? 'text-danger font-medium'
                                   : item.severity === 'Alto'
-                                    ? 'text-[#FBBF24] font-medium'
-                                    : 'text-[#7DD3FC]'
+                                    ? 'text-warning font-medium'
+                                    : 'text-info'
                               }
                             >
                               {item.severity}
                             </span>
                           </div>
-                          <p className="text-xs text-[#9AA7BC] leading-relaxed">
+                          <p className="text-xs text-muted leading-relaxed">
                             {item.detail}
                           </p>
                         </div>
@@ -468,20 +463,20 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
           {/* SECTION 04: RUST CRATES MATRIX */}
           {activeSection === 'crates' && (
             <section className="space-y-6">
-              <div className="space-y-2 border-b border-[#262E3D] pb-5">
-                <div className="text-xs text-[#8B98AD]">
+              <div className="space-y-2 border-b border-hairline pb-5">
+                <div className="text-xs text-subtle">
                   04 · Dipendenze &amp; Librerie · Stack Rust + Tauri v2
                 </div>
-                <h1 className="text-2xl font-bold text-[#E6EDF3]">
+                <h1 className="text-2xl font-bold text-strong">
                   Matrice dei Crate Rust e librerie Frontend consigliate
                 </h1>
-                <p className="text-sm text-[#9AA7BC]">
+                <p className="text-sm text-muted">
                   Filtra per sottosistema per esaminare il ruolo di ciascun crate e le considerazioni specifiche per l&apos;esecuzione su Terminal Server Citrix.
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-1 p-1 bg-[#151922] border border-[#262E3D] rounded-md">
+                <div className="flex flex-wrap items-center gap-1 p-1 bg-surface border border-hairline rounded-md">
                   {CRATE_CATEGORIES.map((cat) => (
                     <button
                       key={cat}
@@ -489,8 +484,8 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
                       onClick={() => setCrateFilter(cat)}
                       className={`px-2.5 py-1 text-xs rounded cursor-pointer whitespace-nowrap ${
                         crateFilter === cat
-                          ? 'bg-[#1C222E] text-[#4CC2FF] font-medium'
-                          : 'text-[#8B98AD] hover:text-[#E6EDF3]'
+                          ? 'bg-elevated text-accent font-medium'
+                          : 'text-subtle hover:text-strong'
                       }`}
                     >
                       {cat}
@@ -499,41 +494,41 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
                 </div>
 
                 <div className="relative w-64">
-                  <Search className="w-3.5 h-3.5 text-[#6E7C91] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <Search className="w-3.5 h-3.5 text-faint absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={crateSearch}
                     onChange={(e) => setCrateSearch(e.target.value)}
                     placeholder="Cerca crate o funzione..."
-                    className="w-full pl-8 pr-3 py-1.5 bg-[#151922] border border-[#262E3D] rounded text-xs text-[#E6EDF3] placeholder-[#6E7C91]"
+                    className="w-full pl-8 pr-3 py-1.5 bg-surface border border-hairline rounded text-xs text-strong placeholder-faint"
                   />
                 </div>
               </div>
 
-              <div className="border border-[#262E3D] rounded-md overflow-hidden bg-[#151922]">
+              <div className="border border-hairline rounded-md overflow-hidden bg-surface">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[#11151D] border-b border-[#262E3D] text-[#8B98AD]">
+                    <tr className="bg-surface border-b border-hairline text-subtle">
                       <th className="py-2.5 px-4 font-medium">Crate / Pacchetto</th>
                       <th className="py-2.5 px-4 font-medium">Categoria</th>
                       <th className="py-2.5 px-4 font-medium">Ruolo nel sistema</th>
                       <th className="py-2.5 px-4 font-medium">Nota Citrix / RDSH</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#222A38]">
+                  <tbody className="divide-y divide-hairline">
                     {filteredCrates.map((cr) => (
-                      <tr key={cr.name} className="hover:bg-[#19202D]">
+                      <tr key={cr.name} className="hover:bg-elevated">
                         <td className="py-3 px-4 align-top font-mono">
-                          <div className="text-[#4CC2FF] font-medium">{cr.name}</div>
-                          <div className="text-[11px] text-[#6E7C91] tabular-nums">{cr.version}</div>
+                          <div className="text-accent font-medium">{cr.name}</div>
+                          <div className="text-[11px] text-faint tabular-nums">{cr.version}</div>
                         </td>
-                        <td className="py-3 px-4 align-top text-[#9AA7BC] whitespace-nowrap">
+                        <td className="py-3 px-4 align-top text-muted whitespace-nowrap">
                           {cr.category}
                         </td>
-                        <td className="py-3 px-4 align-top text-[#D8E1EB] leading-relaxed">
+                        <td className="py-3 px-4 align-top text-fg leading-relaxed">
                           {cr.purpose}
                         </td>
-                        <td className="py-3 px-4 align-top text-[#9AA7BC] leading-relaxed">
+                        <td className="py-3 px-4 align-top text-muted leading-relaxed">
                           {cr.citrixNote}
                         </td>
                       </tr>
@@ -547,28 +542,28 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
           {/* SECTION 05: TAURI IPC CONTRACTS */}
           {activeSection === 'ipc' && (
             <section className="space-y-6">
-              <div className="space-y-2 border-b border-[#262E3D] pb-5">
-                <div className="text-xs text-[#8B98AD]">
+              <div className="space-y-2 border-b border-hairline pb-5">
+                <div className="text-xs text-subtle">
                   05 · Comunicazione Frontend-Backend · Zero-Copy Binary Stream
                 </div>
-                <h1 className="text-2xl font-bold text-[#E6EDF3]">
+                <h1 className="text-2xl font-bold text-strong">
                   Contratti IPC Tauri v2 (`invoke` + `Channel&lt;Vec&lt;u8&gt;&gt;`)
                 </h1>
-                <p className="text-sm text-[#9AA7BC] leading-relaxed">
+                <p className="text-sm text-muted leading-relaxed">
                   Per evitare colli di bottiglia durante l&apos;output ad alta frequenza (compilazioni, `cat` di log estesi o repaint Textual), lo stream PTY usa i nuovi Channel binari di Tauri v2 invece di `app.emit()` JSON.
                 </p>
               </div>
 
-              <div className="border border-[#262E3D] rounded-md overflow-hidden bg-[#151922]">
+              <div className="border border-hairline rounded-md overflow-hidden bg-surface">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="bg-[#11151D] border-b border-[#262E3D] text-[#8B98AD]">
+                    <tr className="bg-surface border-b border-hairline text-subtle">
                       <th className="py-2.5 px-4 font-medium">Comando IPC</th>
                       <th className="py-2.5 px-4 font-medium">Direzione</th>
                       <th className="py-2.5 px-4 font-medium">Payload / Comportamento</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#222A38]">
+                  <tbody className="divide-y divide-hairline">
                     {[
                       ['ssh_open_pty', 'Frontend -> Rust', 'Apre canale SSH PTY (xterm-256color + truecolor) e collega un Channel<Vec<u8>> dedicato.'],
                       ['pty_write_input', 'Frontend -> Rust', 'Inoltra battute tastiera, paste bracketed e sequenze Mouse SGR 1006 al canale PTY.'],
@@ -577,10 +572,10 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
                       ['sftp_list / sftp_read / sftp_write', 'Frontend <-> Rust', 'Operazioni file asincrone su canale russh-sftp multiplexato, con progress Channel.'],
                       ['tunnel_start / tunnel_stop', 'Frontend -> Rust', 'Attiva TCP listener locale (con porta effimera/VIP in RDSH) e inoltra su direct-tcpip.'],
                     ].map(([cmd, dir, desc]) => (
-                      <tr key={cmd} className="hover:bg-[#19202D]">
-                        <td className="py-3 px-4 font-mono text-[#4CC2FF] whitespace-nowrap">{cmd}</td>
-                        <td className="py-3 px-4 text-[#9AA7BC] whitespace-nowrap">{dir}</td>
-                        <td className="py-3 px-4 text-[#D8E1EB]">{desc}</td>
+                      <tr key={cmd} className="hover:bg-elevated">
+                        <td className="py-3 px-4 font-mono text-accent whitespace-nowrap">{cmd}</td>
+                        <td className="py-3 px-4 text-muted whitespace-nowrap">{dir}</td>
+                        <td className="py-3 px-4 text-fg">{desc}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -599,49 +594,49 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
           {/* SECTION 06: SECURITY & CREDENTIAL VAULT */}
           {activeSection === 'security' && (
             <section className="space-y-6">
-              <div className="space-y-2 border-b border-[#262E3D] pb-5">
-                <div className="text-xs text-[#8B98AD]">
+              <div className="space-y-2 border-b border-hairline pb-5">
+                <div className="text-xs text-subtle">
                   06 · Sicurezza &amp; Governance · Workstation vs Farm Citrix
                 </div>
-                <h1 className="text-2xl font-bold text-[#E6EDF3]">
+                <h1 className="text-2xl font-bold text-strong">
                   Architettura credenziali, verifica host key e policy aziendali
                 </h1>
-                <p className="text-sm text-[#9AA7BC] leading-relaxed">
+                <p className="text-sm text-muted leading-relaxed">
                   Connsole non memorizza mai password in chiaro nei file JSON o SQLite. Supporta due backend di segreti selezionabili per coprire sia workstation Windows 11 singole sia farm Citrix non persistenti.
                 </p>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-5 bg-[#151922] border border-[#262E3D] rounded-md space-y-2.5">
-                  <div className="text-sm font-semibold text-[#E6EDF3]">
+                <div className="p-5 bg-surface border border-hairline rounded-md space-y-2.5">
+                  <div className="text-sm font-semibold text-strong">
                     Modalità Locale: Windows Credential Manager (DPAPI)
                   </div>
-                  <p className="text-xs text-[#9AA7BC] leading-relaxed">
-                    Ideale per PC Windows 11 personali o aziendali persistenti. Le credenziali sono cifrate dal sistema operativo con la chiave utente Windows tramite crate <span className="font-mono text-[#E6EDF3]">keyring</span> e integrate con OpenSSH Agent / Pageant.
+                  <p className="text-xs text-muted leading-relaxed">
+                    Ideale per PC Windows 11 personali o aziendali persistenti. Le credenziali sono cifrate dal sistema operativo con la chiave utente Windows tramite crate <span className="font-mono text-strong">keyring</span> e integrate con OpenSSH Agent / Pageant.
                   </p>
-                  <div className="text-[11px] font-mono text-[#7D8A9E]">
+                  <div className="text-[11px] font-mono text-subtle">
                     Zero master password · Sblocco trasparente al login Windows
                   </div>
                 </div>
 
-                <div className="p-5 bg-[#151922] border border-[#262E3D] rounded-md space-y-2.5">
-                  <div className="text-sm font-semibold text-[#E6EDF3]">
+                <div className="p-5 bg-surface border border-hairline rounded-md space-y-2.5">
+                  <div className="text-sm font-semibold text-strong">
                     Modalità Citrix/FSLogix: Vault Portabile Cifrato
                   </div>
-                  <p className="text-xs text-[#9AA7BC] leading-relaxed">
-                    Indispensabile su farm VDA multi-server dove DPAPI locale non segue l&apos;utente. I segreti risiedono in <span className="font-mono text-[#E6EDF3]">%APPDATA%\Connsole\vault.bin</span> cifrati con <span className="font-mono text-[#E6EDF3]">Argon2id + AES-256-GCM</span>.
+                  <p className="text-xs text-muted leading-relaxed">
+                    Indispensabile su farm VDA multi-server dove DPAPI locale non segue l&apos;utente. I segreti risiedono in <span className="font-mono text-strong">%APPDATA%\Connsole\vault.bin</span> cifrati con <span className="font-mono text-strong">Argon2id + AES-256-GCM</span>.
                   </p>
-                  <div className="text-[11px] font-mono text-[#7D8A9E]">
+                  <div className="text-[11px] font-mono text-subtle">
                     Roaming sicuro UPM/FSLogix · Memoria azzerata con zeroize
                   </div>
                 </div>
               </div>
 
-              <div className="p-5 bg-[#151922] border border-[#262E3D] rounded-md space-y-3">
-                <div className="text-sm font-semibold text-[#E6EDF3]">
+              <div className="p-5 bg-surface border border-hairline rounded-md space-y-3">
+                <div className="text-sm font-semibold text-strong">
                   Controlli di sicurezza enterprise (GPO / ProgramData)
                 </div>
-                <ul className="space-y-2 text-xs text-[#C9D4E3] list-disc pl-5">
+                <ul className="space-y-2 text-xs text-soft list-disc pl-5">
                   <li>
                     <strong>Host Key Verification (TOFU / known_hosts)</strong>: verifica rigorosa fingerprint Ed25519/RSA con blocco esplicito in caso di mismatch MITM.
                   </li>
@@ -659,14 +654,14 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
           {/* SECTION 07: ROADMAP V1 */}
           {activeSection === 'roadmap' && (
             <section className="space-y-6">
-              <div className="space-y-2 border-b border-[#262E3D] pb-5">
-                <div className="text-xs text-[#8B98AD]">
+              <div className="space-y-2 border-b border-hairline pb-5">
+                <div className="text-xs text-subtle">
                   07 · Piano di Implementazione · 12 Settimane verso la V1 Windows
                 </div>
-                <h1 className="text-2xl font-bold text-[#E6EDF3]">
+                <h1 className="text-2xl font-bold text-strong">
                   Roadmap tecnica in 4 Milestone
                 </h1>
-                <p className="text-sm text-[#9AA7BC]">
+                <p className="text-sm text-muted">
                   Sequenza incrementale progettata per avere un terminale locale e SSH utilizzabile già alla settimana 6 e completare l&apos;hardening Citrix/RDSH nella fase finale.
                 </p>
               </div>
@@ -675,17 +670,17 @@ export const BlueprintView: React.FC<BlueprintViewProps> = ({
                 {ROADMAP_MILESTONES.map((m) => (
                   <div
                     key={m.phase}
-                    className="p-5 bg-[#151922] border border-[#262E3D] rounded-md space-y-3"
+                    className="p-5 bg-surface border border-hairline rounded-md space-y-3"
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-[#E6EDF3]">
+                      <h3 className="text-sm font-semibold text-strong">
                         {m.phase}: {m.title}
                       </h3>
-                      <span className="text-xs font-mono text-[#4CC2FF] tabular-nums">
+                      <span className="text-xs font-mono text-accent tabular-nums">
                         {m.duration}
                       </span>
                     </div>
-                    <ul className="space-y-1.5 text-xs text-[#C9D4E3] list-disc pl-5">
+                    <ul className="space-y-1.5 text-xs text-soft list-disc pl-5">
                       {m.deliverables.map((d) => (
                         <li key={d}>{d}</li>
                       ))}

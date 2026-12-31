@@ -5,13 +5,126 @@
   --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --color-canvas: #0D1016;
   --color-terminal: #0A0D12;
+  --color-canvas: #0D1016;
   --color-surface: #151922;
   --color-elevated: #1C222E;
+  --color-hover: #1D2535;
+  --color-selected: #252E40;
   --color-hairline: #262E3D;
+  --color-line: #2D374B;
+  --color-strong: #FFFFFF;
+  --color-fg: #D8E1EB;
+  --color-soft: #C9D4E3;
+  --color-muted: #9AA7BC;
+  --color-subtle: #8B98AD;
+  --color-faint: #6E7C91;
+  --color-on-accent: #0D1016;
   --color-accent: #4CC2FF;
-  --color-accent-strong: #2596D8;
+  --color-accent-strong: #70D0FF;
+  --color-accent-soft: #162736;
+  --color-info: #7DD3FC;
+  --color-success: #4ADE80;
+  --color-success-strong: #6EE7B7;
+  --color-success-soft: #12291E;
+  --color-warning: #FBBF24;
+  --color-warning-strong: #FBBF24;
+  --color-warning-soft: #2B2415;
+  --color-warning-line: #3A3220;
+  --color-danger: #F87171;
+  --color-danger-solid: #DC2626;
+  --color-danger-solid-strong: #EF4444;
+  --color-danger-soft: #2A181B;
+  --color-violet: #A78BFA;
+  --color-violet-soft: #24233B;
+  --color-scrollbar: #283142;
+  --color-logo-front: #7EDDE1;
+  --color-logo-back: #F2704B;
+  --color-scrollbar-hover: #3A465C;
+}
+
+/*
+ * L'app segue il tema di Windows: `data-theme` è su <html> (lib/appTheme.ts) e
+ * sui riquadri dei terminali, che possono avere uno schema scuro nell'app chiara.
+ */
+[data-theme='dark'] {
+  color-scheme: dark;
+  --color-terminal: #0A0D12;
+  --color-canvas: #0D1016;
+  --color-surface: #151922;
+  --color-elevated: #1C222E;
+  --color-hover: #1D2535;
+  --color-selected: #252E40;
+  --color-hairline: #262E3D;
+  --color-line: #2D374B;
+  --color-strong: #FFFFFF;
+  --color-fg: #D8E1EB;
+  --color-soft: #C9D4E3;
+  --color-muted: #9AA7BC;
+  --color-subtle: #8B98AD;
+  --color-faint: #6E7C91;
+  --color-on-accent: #0D1016;
+  --color-accent: #4CC2FF;
+  --color-accent-strong: #70D0FF;
+  --color-accent-soft: #162736;
+  --color-info: #7DD3FC;
+  --color-success: #4ADE80;
+  --color-success-strong: #6EE7B7;
+  --color-success-soft: #12291E;
+  --color-warning: #FBBF24;
+  --color-warning-strong: #FBBF24;
+  --color-warning-soft: #2B2415;
+  --color-warning-line: #3A3220;
+  --color-danger: #F87171;
+  --color-danger-solid: #DC2626;
+  --color-danger-solid-strong: #EF4444;
+  --color-danger-soft: #2A181B;
+  --color-violet: #A78BFA;
+  --color-violet-soft: #24233B;
+  --color-scrollbar: #283142;
+  --color-logo-front: #7EDDE1;
+  --color-logo-back: #F2704B;
+  --color-scrollbar-hover: #3A465C;
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --color-terminal: #FFFFFF;
+  --color-canvas: #FFFFFF;
+  --color-surface: #F7F8FA;
+  --color-elevated: #EDF0F4;
+  --color-hover: #E4E8EE;
+  --color-selected: #D9DFE8;
+  --color-hairline: #DFE3EA;
+  --color-line: #C5CCD7;
+  --color-strong: #0B0F16;
+  --color-fg: #1F2632;
+  --color-soft: #333D4C;
+  --color-muted: #4A5566;
+  --color-subtle: #5A6577;
+  --color-faint: #697486;
+  --color-on-accent: #FFFFFF;
+  --color-accent: #0067B8;
+  --color-accent-strong: #00559A;
+  --color-accent-soft: #E0EFFB;
+  --color-info: #0369A1;
+  --color-success: #15803D;
+  --color-success-strong: #166534;
+  --color-success-soft: #E1F5E8;
+  --color-warning: #92570A;
+  --color-warning-strong: #7A4708;
+  --color-warning-soft: #FDF1D6;
+  --color-warning-line: #EBD9A8;
+  --color-danger: #C42B2B;
+  --color-danger-solid: #C42B2B;
+  --color-danger-solid-strong: #A61E1E;
+  --color-danger-soft: #FDE8E8;
+  --color-violet: #6D3FD4;
+  --color-violet-soft: #EFEAFC;
+  --color-scrollbar: #C5CCD7;
+  --color-logo-front: #0D5A63;
+  --color-logo-back: #E2512A;
+  --color-scrollbar-hover: #9CA7B6;
 }
 
 @layer base {
@@ -20,8 +133,8 @@
   #root {
     height: 100%;
     font-family: var(--font-sans);
-    background-color: #0D1016;
-    color: #E6EDF3;
+    background-color: var(--color-canvas);
+    color: var(--color-fg);
     letter-spacing: 0.005em;
   }
 
@@ -44,12 +157,12 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid #4CC2FF;
+    outline: 2px solid var(--color-accent);
     outline-offset: 2px;
   }
 }
 
-/* Subtle Windows 11 dark scrollbars */
+/* Subtle Windows 11 scrollbars */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -60,12 +173,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #283142;
+  background: var(--color-scrollbar);
   border-radius: 4px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #3A465C;
+  background: var(--color-scrollbar-hover);
 }
 
 /* Tab strip: horizontal scrollbar positioned cleanly at the top without shifting tab baseline */
@@ -87,12 +200,12 @@
 }
 
 .tab-strip-scroll::-webkit-scrollbar-thumb {
-  background: #2C384F;
+  background: var(--color-scrollbar);
   border-radius: 2px;
 }
 
 .tab-strip-scroll::-webkit-scrollbar-thumb:hover {
-  background: #4CC2FF;
+  background: var(--color-accent);
 }
 
 /* Citrix / RDSH mode disables transitions and visual blur for HDX bandwidth efficiency */
