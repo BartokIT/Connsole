@@ -21,6 +21,9 @@ import {
 } from 'lucide-react';
 import { AiAgentTabView } from './components/AiAgentTabView';
 import { BlueprintView } from './components/BlueprintView';
+import { HostKeyDialog, HostKeyQuestion, parseHostKeyError } from './components/HostKeyDialog';
+import { VaultUnlockDialog } from './components/VaultUnlockDialog';
+import { ensureVaultUnlocked } from './lib/vaultUnlock';
 import { CitrixIcaTabView } from './components/CitrixIcaTabView';
 import {
   FolderModal,
@@ -30,7 +33,7 @@ import {
 } from './components/Modals';
 import { ResizableSplitPanes } from './components/ResizableSplitPanes';
 import { SessionsYamlModal } from './components/SessionsYamlModal';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsModal, SettingsTab } from './components/SettingsModal';
 import { SidebarPanel } from './components/SidebarPanel';
 import { SplitSessionModal } from './components/SplitSessionModal';
 import { TerminalPaneView } from './components/TerminalPaneView';
@@ -101,7 +104,8 @@ const STORAGE_KEYS = {
   tunnels: 'micaterm_tunnels_v1',
   macros: 'micaterm_macros_v1',
   env: 'micaterm_env_v1',
-  mcp: 'connsole_mcp_v1',
+  // v2: la lettura di file remoti parte disattivata
+  mcp: 'connsole_mcp_v2',
   settings: 'connsole_settings_v1',
   customThemes: 'connsole_custom_themes_v1',
   sftpLocalDir: 'connsole_sftp_local_dir_v1',
@@ -121,6 +125,22 @@ const CMD_INSTALLER_SESSION: SessionProfile = {
   trueColor: true,
   osc52Clipboard: false,
 };
+
+interface McpCommandProposal {
+  proposalId: string;
+  ptyId: string;
+  command: string;
+  reason: string;
+}
+
+/** Rende visibili gli "a capo" e gli altri caratteri di controllo di un comando da approvare. */
+function showControlChars(command: string): string {
+  return command
+    .replace(/\r\n|\r|\n/g, '↵\n')
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, (c) =>
+      c === '\u007f' ? '␡' : String.fromCharCode(0x2400 + c.charCodeAt(0)),
+    );
+}
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -237,7 +257,7 @@ export default function App() {
   const [macros, setMacros] = useState<MacroItem[]>(() =>
     loadStored<MacroItem[]>(STORAGE_KEYS.macros, [])
   );
-  const [envProfile, setEnvProfile] = useState<EnvironmentProfile>(() =>
+  const [storedEnvProfile, setEnvProfile] = useState<EnvironmentProfile>(() =>
     loadStored(STORAGE_KEYS.env, {
       citrixRdshMode: false,
       followTerminalFolder: true,
@@ -251,12 +271,20 @@ export default function App() {
   const acpSessionMapRef = useRef<Record<string, string>>({});
   const tabAutoApproveRef = useRef<Record<string, boolean>>({});
   const tabElementRefs = useRef<Record<string, HTMLDivElement | null>>({});
-  const [mcpProposal, setMcpProposal] = useState<{
-    proposalId: string;
-    ptyId: string;
-    command: string;
-    reason: string;
+  // Le proposte restano in coda: una nuova non prende il posto di quella che si sta leggendo
+  const [mcpProposals, setMcpProposals] = useState<McpCommandProposal[]>([]);
+  const mcpProposal = mcpProposals[0] ?? null;
+  const dismissMcpProposal = () => setMcpProposals((prev) => prev.slice(1));
+  const [vaultDialogOpen, setVaultDialogOpen] = useState(false);
+  const [tunnelHostKey, setTunnelHostKey] = useState<{
+    question: HostKeyQuestion;
+    answer: (accept: boolean) => void;
   } | null>(null);
+  const sessionNameOfPty = (ptyId: string): string => {
+    const pane = tabs.flatMap((tab) => tab.panes).find((p) => panePtyMap[p.paneId] === ptyId);
+    const session = pane && sessions.find((sess) => sess.id === pane.sessionId);
+    return session ? `${session.name} (${session.host || session.protocol})` : `terminale ${ptyId}`;
+  };
 
   const [hostFsMap, setHostFsMap] = useState<HostFileSystems>(INITIAL_HOST_FS);
   const [sidebarOpen, setSidebarOpen] = useState(true);
@@ -291,6 +319,11 @@ export default function App() {
   const [tunnelModalOpen, setTunnelModalOpen] = useState(false);
   const [editingTunnel, setEditingTunnel] = useState<SshTunnel | null>(null);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>('proxy');
+  const openSettings = (tab: SettingsTab = 'proxy') => {
+    setSettingsInitialTab(tab);
+    setSettingsModalOpen(true);
+  };
   const [appSettings, setAppSettings] = useState<AppSettings>(() => ({
     ...DEFAULT_APP_SETTINGS,
     ...loadStored<Partial<AppSettings>>(STORAGE_KEYS.settings, {}),
@@ -337,6 +370,14 @@ export default function App() {
     direction: 'split-vertical' | 'split-horizontal';
     currentSession: SessionProfile;
   } | null>(null);
+  // Sessione Citrix/RDSH rilevata all'avvio; conta solo con l'impostazione "Automatica"
+  const [citrixDetected, setCitrixDetected] = useState(false);
+  const citrixModeActive =
+    appSettings.citrixMode === 'auto' ? citrixDetected : appSettings.citrixMode === 'on';
+  const envProfile = useMemo<EnvironmentProfile>(
+    () => ({ ...storedEnvProfile, citrixRdshMode: citrixModeActive }),
+    [storedEnvProfile, citrixModeActive]
+  );
   const [renamingTabId, setRenamingTabId] = useState<string | null>(null);
   const [renamingTabValue, setRenamingTabValue] = useState('');
   const [allowOsc52Policy, setAllowOsc52Policy] = useState(true);
@@ -368,6 +409,15 @@ export default function App() {
     setToastMessage(msg);
   }, []);
 
+  // Il server MCP locale non è disponibile in modalità Citrix
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    tauriBridge
+      .mcpSetCitrixMode(citrixModeActive)
+      .then((status) => setLocalMcp((prev) => ({ ...prev, enabled: status.enabled })))
+      .catch(() => {});
+  }, [citrixModeActive]);
+
   // All'avvio nel runtime desktop Tauri v2, rileva il profilo Windows/Citrix/RDSH
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -377,12 +427,12 @@ export default function App() {
       .then((profile) => {
         if (cancelled) return;
         if (profile.isRemoteSession || profile.isCitrixIca) {
-          setEnvProfile((prev) =>
-            prev.citrixRdshMode ? prev : { ...prev, citrixRdshMode: true }
-          );
-          notify(
-            `Modalità Citrix/RDSH attivata automaticamente (${profile.sessionName}, Session ID ${profile.windowsSessionId}).`
-          );
+          setCitrixDetected(true);
+          if (appSettings.citrixMode === 'auto') {
+            notify(
+              `Modalità Citrix/RDSH attivata automaticamente (${profile.sessionName}, Session ID ${profile.windowsSessionId}).`
+            );
+          }
         }
       })
       .catch(() => {
@@ -393,6 +443,11 @@ export default function App() {
       .then((policy) => {
         if (cancelled) return;
         setAllowOsc52Policy(policy.allowOsc52Clipboard ?? true);
+        if (policy.policyError) {
+          notify(
+            `Policy aziendale non valida (${policy.policySource}): ${policy.policyError}. Le funzioni soggette a policy sono bloccate.`,
+          );
+        }
       })
       .catch(() => {
         // Ignora errori se la policy non è disponibile
@@ -413,16 +468,15 @@ export default function App() {
       })
       .catch(() => {});
 
-    // Sincronizza stato iniziale del Server MCP locale
+    // Applica al server MCP locale i permessi scelti dall'utente e ne legge lo stato
     tauriBridge
-      .mcpGetStatus()
+      .mcpUpdatePermissions(localMcp.permissions)
       .then((status) => {
         if (cancelled) return;
         setLocalMcp((prev) => ({
           ...prev,
           enabled: status.enabled,
           port: status.port ?? prev.port,
-          transport: status.transport === 'named-pipe' ? 'named-pipe' : 'loopback-http',
           authTokenPreview: status.authTokenPreview || prev.authTokenPreview,
           permissions: status.permissions,
         }));
@@ -481,11 +535,11 @@ export default function App() {
 
     // Ascolta proposte comandi MCP (richiedono sempre approvazione esplicita UI)
     let unlistenProposal: (() => void) | null = null;
-    listen<{ proposalId: string; ptyId: string; command: string; reason: string }>(
+    listen<McpCommandProposal>(
       'mcp-command-proposal',
       (event) => {
         if (!cancelled && event.payload) {
-          setMcpProposal(event.payload);
+          setMcpProposals((prev) => [...prev, event.payload]);
           setLocalMcp((prev) => ({ ...prev, totalCalls: prev.totalCalls + 1 }));
         }
       }
@@ -670,7 +724,7 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.env, JSON.stringify(envProfile));
+      localStorage.setItem(STORAGE_KEYS.env, JSON.stringify(storedEnvProfile));
     } catch {
       // Ignore storage error
     }
@@ -1730,14 +1784,12 @@ export default function App() {
   };
 
   const handleCopyMcpConfig = () => {
-    const endpoint = envProfile.citrixRdshMode
-      ? '\\\\.\\pipe\\connsole-mcp-sid'
-      : `http://127.0.0.1:${localMcp.port}/mcp`;
+    const endpoint = `http://127.0.0.1:${localMcp.port}/mcp`;
     const snippet = JSON.stringify(
       {
         mcpServers: {
           connsole: {
-            transport: envProfile.citrixRdshMode ? 'named-pipe' : 'streamable-http',
+            transport: 'streamable-http',
             url: endpoint,
             headers: {
               Authorization: 'Bearer ${CONNSOLE_MCP_TOKEN}',
@@ -1890,7 +1942,8 @@ export default function App() {
     (
       tunnel: SshTunnel,
       sourceNote?: string,
-      credentials?: { password?: string; bastionPassword?: string }
+      credentials?: { password?: string; bastionPassword?: string },
+      acceptedHostKey?: string
     ) => {
       if (!isTauriRuntime()) return;
       const tunnelSession = sessions.find((s) => s.id === tunnel.sessionId);
@@ -1927,34 +1980,42 @@ export default function App() {
         return;
       }
 
-      tauriBridge
-        .startTunnel({
-          id: tunnel.id,
-          sessionId: tunnel.sessionId,
-          tunnelType: tunnel.type,
-          localPort: tunnel.localPort,
-          remoteHost: tunnel.remoteHost,
-          remotePort: tunnel.remotePort,
-          allowEphemeralFallback: envProfile.citrixRdshMode,
-          sshTarget: {
-            host: tunnelSession.host,
-            port: tunnelSession.port || 22,
-            username: tunnelSession.username,
-            authMethod: tunnelSession.authMethod,
-            keyPath: tunnelSession.keyPath,
-            password: credentials?.password,
-            bastion: bastionSession
-              ? {
-                  sessionId: bastionSession.id,
-                  host: bastionSession.host,
-                  port: bastionSession.port || 22,
-                  username: bastionSession.username,
-                  authMethod: bastionSession.authMethod,
-                  keyPath: bastionSession.keyPath,
-                  password: credentials?.bastionPassword,
-                }
-              : null,
-          },
+      const usesVault =
+        tunnelSession.authMethod === 'portable-vault' ||
+        bastionSession?.authMethod === 'portable-vault';
+      const ready = usesVault ? ensureVaultUnlocked({ create: false }) : Promise.resolve(true);
+      ready
+        .then((unlocked) => {
+          if (!unlocked) throw new Error('vault cifrato non sbloccato.');
+          return tauriBridge.startTunnel({
+            id: tunnel.id,
+            sessionId: tunnel.sessionId,
+            tunnelType: tunnel.type,
+            localPort: tunnel.localPort,
+            remoteHost: tunnel.remoteHost,
+            remotePort: tunnel.remotePort,
+            allowEphemeralFallback: envProfile.citrixRdshMode,
+            sshTarget: {
+              host: tunnelSession.host,
+              port: tunnelSession.port || 22,
+              username: tunnelSession.username,
+              authMethod: tunnelSession.authMethod,
+              keyPath: tunnelSession.keyPath,
+              password: credentials?.password,
+              acceptedHostKey,
+              bastion: bastionSession
+                ? {
+                    sessionId: bastionSession.id,
+                    host: bastionSession.host,
+                    port: bastionSession.port || 22,
+                    username: bastionSession.username,
+                    authMethod: bastionSession.authMethod,
+                    keyPath: bastionSession.keyPath,
+                    password: credentials?.bastionPassword,
+                  }
+                : null,
+            },
+          });
         })
         .then((info) => {
           setTunnels((prev) =>
@@ -1982,6 +2043,22 @@ export default function App() {
         })
         .catch((err: unknown) => {
           const msg = err instanceof Error ? err.message : String(err);
+          const question = parseHostKeyError(msg);
+          if (question && question.fingerprint !== acceptedHostKey) {
+            // Chiave host nuova o cambiata: si riprova solo se l'utente accetta l'impronta
+            setTunnelHostKey({
+              question,
+              answer: (accept) => {
+                setTunnelHostKey(null);
+                if (accept) {
+                  startNativeTunnel(tunnel, sourceNote, credentials, question.fingerprint);
+                } else {
+                  notify(`Tunnel '${tunnel.name}' non avviato: chiave host non accettata.`);
+                }
+              },
+            });
+            return;
+          }
           notify(`Errore avvio tunnel '${tunnel.name}': ${msg}`);
         });
     },
@@ -2168,9 +2245,16 @@ export default function App() {
       (saved.authMethod === 'credential-manager' || saved.authMethod === 'portable-vault')
     ) {
       const secretKey = `ssh:${saved.id}:${saved.username}`;
-      tauriBridge
-        .vaultStoreSecret(saved.authMethod, secretKey, vaultSecret)
-        .then(() => {
+      const backend = saved.authMethod;
+      const ready =
+        backend === 'portable-vault' ? ensureVaultUnlocked({ create: true }) : Promise.resolve(true);
+      ready
+        .then(async (unlocked) => {
+          if (!unlocked) {
+            notify(`Profilo '${saved.name}' salvato senza password: vault non sbloccato.`);
+            return;
+          }
+          await tauriBridge.vaultStoreSecret(backend, secretKey, vaultSecret);
           finalizeSave();
           notify(
             `Credenziale per '${saved.name}' salvata in ${
@@ -2597,7 +2681,6 @@ export default function App() {
       (envProfile.citrixRdshMode && envProfile.sftpTransferTarget === 'citrix-client-drive'
         ? '\\\\Client\\C$\\Downloads'
         : 'C:\\Users\\Public\\Downloads');
-    const localPath = `${targetDir}\\${fileName}`;
     const jobId = makeId('xfer');
     setTransferJobs((prev) => [
       {
@@ -2612,7 +2695,7 @@ export default function App() {
       ...prev,
     ]);
     tauriBridge
-      .sftpDownloadFile(activeSshPtyId, remotePath, localPath, (prog) => {
+      .sftpDownloadFile(activeSshPtyId, remotePath, targetDir, (prog) => {
         setTransferJobs((prev) =>
           prev.map((j) =>
             j.id === jobId
@@ -2625,8 +2708,8 @@ export default function App() {
           )
         );
       })
-      .then(() => {
-        notify(`Download SFTP completato in ${localPath}`);
+      .then((savedPath) => {
+        notify(`Download SFTP completato in ${savedPath}`);
       })
       .catch((err: unknown) => {
         const msg = err instanceof Error ? err.message : String(err);
@@ -2682,7 +2765,7 @@ export default function App() {
   const handleJumpToPrototypeDemo = (mode: 'tmux' | 'textual' | 'citrix') => {
     setTopView('prototype');
     if (mode === 'citrix') {
-      setEnvProfile((prev) => ({ ...prev, citrixRdshMode: true }));
+      setAppSettings((prev) => ({ ...prev, citrixMode: 'on' }));
       setSidebarOpen(true);
       setSidebarTab('tunnels');
       notify('Modalità Citrix / RDSH attivata: rendering solido 30fps e guardia loopback.');
@@ -2920,10 +3003,6 @@ export default function App() {
                         ...prev,
                         enabled: status.enabled,
                         port: status.port ?? prev.port,
-                        transport:
-                          status.transport === 'named-pipe'
-                            ? 'named-pipe'
-                            : 'loopback-http',
                         authTokenPreview: status.authTokenPreview || prev.authTokenPreview,
                         permissions: status.permissions,
                       }));
@@ -3306,16 +3385,8 @@ export default function App() {
 
                 <button
                   type="button"
-                  onClick={() => {
-                    const next = !envProfile.citrixRdshMode;
-                    setEnvProfile((prev) => ({ ...prev, citrixRdshMode: next }));
-                    notify(
-                      next
-                        ? 'Modalità Citrix / RDSH attiva: animazioni disabilitate, Canvas 30fps, guardia porte 127.0.0.1 e MCP su Named Pipe.'
-                        : 'Modalità Workstation Windows 11 ripristinata (WebGL 60fps).'
-                    );
-                  }}
-                  title="Cambia profilo runtime Windows 11 / Citrix RDSH"
+                  onClick={() => openSettings('citrix')}
+                  title="Apri le impostazioni della modalità Citrix"
                   className={`hidden xl:inline-flex items-center gap-1.5 px-2 py-1 rounded text-[11px] font-mono cursor-pointer whitespace-nowrap transition-colors ${
                     envProfile.citrixRdshMode
                       ? 'bg-[#2B2415] text-[#FBBF24] border border-[#F59E0B]/45'
@@ -3331,7 +3402,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setSettingsModalOpen(true)}
+                  onClick={() => openSettings()}
                   title="Impostazioni (Proxy, Font, Schemi colori personalizzati)"
                   aria-label="Impostazioni"
                   className="p-1.5 rounded text-[#8E9CB2] hover:text-white hover:bg-[#1A2232] cursor-pointer transition-colors"
@@ -3431,6 +3502,8 @@ export default function App() {
                               tabContextMenu ||
                               newTabMenu ||
                               mcpProposal ||
+                              tunnelHostKey ||
+                              vaultDialogOpen ||
                               pendingDelete ||
                               tunnelPasswordPrompt
                           )}
@@ -3779,6 +3852,8 @@ export default function App() {
 
       <SettingsModal
         open={settingsModalOpen}
+        initialTab={settingsInitialTab}
+        citrixDetected={citrixDetected}
         settings={appSettings}
         proxyStatus={proxyStatus}
         customThemes={customThemes}
@@ -4280,13 +4355,19 @@ export default function App() {
         );
       })()}
 
+      <VaultUnlockDialog onOpenChange={setVaultDialogOpen} />
+
+      {tunnelHostKey && (
+        <HostKeyDialog question={tunnelHostKey.question} onAnswer={tunnelHostKey.answer} />
+      )}
+
       {/* MCP COMMAND PROPOSAL CONFIRMATION MODAL (NEVER AUTO-EXECUTES) */}
       {mcpProposal && (
         <div
           role="dialog"
           aria-modal="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4"
-          onClick={() => setMcpProposal(null)}
+          onClick={dismissMcpProposal}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -4295,10 +4376,11 @@ export default function App() {
             <div className="flex items-center justify-between px-4 py-3 bg-[#1C1B14] border-b border-[#3A3220]">
               <h3 className="text-sm font-semibold text-[#FDE68A]">
                 Proposta comando MCP — Conferma richiesta
+                {mcpProposals.length > 1 && ` (1 di ${mcpProposals.length})`}
               </h3>
               <button
                 type="button"
-                onClick={() => setMcpProposal(null)}
+                onClick={dismissMcpProposal}
                 className="p-1 text-[#A8B5C8] hover:text-white rounded cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
@@ -4306,18 +4388,23 @@ export default function App() {
             </div>
             <div className="px-4 py-3.5 space-y-2.5 text-[#CBD5E1]">
               <p>{mcpProposal.reason}</p>
-              <div className="px-3 py-2 bg-[#0A0D13] border border-[#2B3548] rounded font-mono text-[11.5px] text-[#4CC2FF]">
-                $ {mcpProposal.command}
+              <div className="px-3 py-2 max-h-60 overflow-auto bg-[#0A0D13] border border-[#2B3548] rounded font-mono text-[11.5px] text-[#4CC2FF] whitespace-pre-wrap break-all">
+                $ {showControlChars(mcpProposal.command)}
               </div>
+              {/[\r\n]/.test(mcpProposal.command) && (
+                <p className="text-[11px] text-[#FCA5A5]">
+                  Il comando contiene più righe (↵): ognuna viene eseguita appena inviata.
+                </p>
+              )}
               <p className="text-[11px] text-[#8B98AD]">
-                Target PTY: <span className="font-mono">{mcpProposal.ptyId}</span>. Nessun comando viene eseguito senza tua approvazione esplicita.
+                Sessione: <span className="font-mono text-[#E6EDF3]">{sessionNameOfPty(mcpProposal.ptyId)}</span>. Nessun comando viene eseguito senza tua approvazione esplicita.
               </p>
             </div>
             <div className="flex items-center justify-end gap-2 px-4 py-3 bg-[#121722] border-t border-[#263044]">
               <button
                 type="button"
                 onClick={() => {
-                  setMcpProposal(null);
+                  dismissMcpProposal();
                   notify('Proposta comando MCP rifiutata.');
                 }}
                 className="px-3 py-1.5 bg-[#1C222E] hover:bg-[#252E40] border border-[#2C3547] text-[#E6EDF3] rounded cursor-pointer"
@@ -4337,7 +4424,7 @@ export default function App() {
                       const msg = err instanceof Error ? err.message : String(err);
                       notify(`Errore esecuzione comando MCP: ${msg}`);
                     });
-                  setMcpProposal(null);
+                  dismissMcpProposal();
                 }}
                 className="px-3 py-1.5 bg-[#4ADE80] hover:bg-[#6EE7B7] text-[#0A0F0C] font-semibold rounded cursor-pointer"
               >

@@ -241,10 +241,11 @@ impl AcpManager {
             json!({
                 "protocolVersion": 1,
                 "clientCapabilities": {
-                    "fs": { "readTextFile": true, "writeTextFile": true },
+                    // Connsole non serve richieste di file: gli agenti usano il proprio accesso
+                    "fs": { "readTextFile": false, "writeTextFile": false },
                     "terminal": false
                 },
-                "clientInfo": { "name": "Connsole", "version": "0.1.0" }
+                "clientInfo": { "name": "Connsole", "version": env!("CARGO_PKG_VERSION") }
             }),
         )
         .await?;

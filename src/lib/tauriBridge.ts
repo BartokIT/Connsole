@@ -44,6 +44,7 @@ export interface EnterprisePolicy {
   allowedAgentIds: string[] | null;
   allowedSshHosts: string[] | null;
   policySource: string;
+  policyError: string | null;
 }
 
 export interface ProxySettings {
@@ -111,7 +112,7 @@ export interface SshOpenPayload {
   password?: string;
   passphrase?: string;
   trueColor?: boolean;
-  acceptChangedHostKey?: boolean;
+  acceptedHostKey?: string | null;
 }
 
 export interface SshOpenResponse {
@@ -144,7 +145,7 @@ export interface TunnelSshTarget {
   password?: string;
   passphrase?: string;
   bastion?: BastionHopPayload | null;
-  acceptChangedHostKey?: boolean;
+  acceptedHostKey?: string | null;
 }
 
 export interface TunnelSpec {
@@ -433,14 +434,14 @@ export const tauriBridge = {
   sftpDownloadFile(
     ptyId: string,
     remotePath: string,
-    localPath: string,
+    localDir: string,
     onProgress: (progress: SftpTransferProgress) => void,
-  ): Promise<number> {
+  ): Promise<string> {
     const onProgressChannel = createJsonChannel<SftpTransferProgress>(onProgress);
-    return invokeTauri<number>('sftp_download_file', {
+    return invokeTauri<string>('sftp_download_file', {
       ptyId,
       remotePath,
-      localPath,
+      localDir,
       onProgress: onProgressChannel,
     });
   },
@@ -516,6 +517,11 @@ export const tauriBridge = {
   },
 
   // --- Server MCP locale esposto da Connsole ---
+
+  /** Con la modalità Citrix attiva il server MCP viene fermato e non può ripartire. */
+  mcpSetCitrixMode(active: boolean): Promise<McpServerStatus> {
+    return invokeTauri<McpServerStatus>('mcp_set_citrix_mode', { active });
+  },
 
   mcpGetStatus(): Promise<McpServerStatus> {
     return invokeTauri<McpServerStatus>('mcp_get_status');

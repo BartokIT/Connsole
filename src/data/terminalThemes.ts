@@ -70,6 +70,7 @@ export const TERMINAL_FONT_PRESETS: TerminalFontOption[] = [
 ];
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
+  citrixMode: 'auto',
   proxyMode: 'system',
   manualHttpProxy: '',
   manualHttpsProxy: '',

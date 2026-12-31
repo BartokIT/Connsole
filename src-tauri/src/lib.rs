@@ -14,11 +14,11 @@ use citrix_ica::{
 use mcp::{LocalMcpManager, McpPermissions, McpServerStatus, TerminalBufferRegistry};
 use platform::citrix::{
     acquire_per_session_mutex, collect_ica_args, detect_runtime_profile,
-    focus_existing_connsole_window, load_enterprise_policy, read_pending_ica_files,
+    focus_existing_connsole_window, read_pending_ica_files,
     register_ica_file_association_hkcu, send_args_to_primary_instance,
-    spawn_single_instance_listener, EnterprisePolicy, PendingIcaFile, RuntimeProfile,
-    SessionMutexGuard,
+    spawn_single_instance_listener, PendingIcaFile, RuntimeProfile, SessionMutexGuard,
 };
+use platform::policy::{load_enterprise_policy, EnterprisePolicy};
 use proxy::{ProxyManager, ProxySettings, ProxyStatus, ProxyTestResult};
 use pty::{LocalPtyRequest, PtyManager, PtyOpenResponse};
 use serde_json::Value;
@@ -220,6 +220,10 @@ async fn open_ssh_pty(
     payload: SshOpenPayload,
     on_data: Channel<Vec<u8>>,
 ) -> Result<SshOpenResponse, String> {
+    let bastion_host = payload.bastion.as_ref().map(|bastion| bastion.host.as_str());
+    for host in [Some(payload.host.as_str()), bastion_host].into_iter().flatten() {
+        state.enterprise_policy.check_ssh_host(host)?;
+    }
     state
         .ssh
         .open_ssh_pty(payload, on_data, Some(app))
@@ -403,15 +407,15 @@ async fn sftp_download_file(
     state: State<'_, AppState>,
     pty_id: String,
     remote_path: String,
-    local_path: String,
+    local_dir: String,
     on_progress: Channel<SftpTransferProgress>,
-) -> Result<u64, String> {
+) -> Result<String, String> {
     if !state.enterprise_policy.allow_sftp {
         return Err("SFTP disabilitato dalla policy aziendale".to_string());
     }
     state
         .ssh
-        .sftp_download_file(&pty_id, &remote_path, &local_path, on_progress)
+        .sftp_download_file(&pty_id, &remote_path, &local_dir, on_progress)
         .await
         .map_err(|e| e.to_string())
 }
@@ -441,6 +445,12 @@ async fn start_tunnel(
 ) -> Result<ActiveTunnelInfo, String> {
     if !state.enterprise_policy.allow_port_forwarding {
         return Err("Port forwarding disabilitato dalla policy aziendale".to_string());
+    }
+    if let Some(ref target) = spec.ssh_target {
+        let bastion_host = target.bastion.as_ref().map(|bastion| bastion.host.as_str());
+        for host in [Some(target.host.as_str()), bastion_host].into_iter().flatten() {
+            state.enterprise_policy.check_ssh_host(host)?;
+        }
     }
     if state.enterprise_policy.enforce_ephemeral_tunnel_ports
         || state.runtime_profile.ephemeral_tunnel_ports_recommended
@@ -567,6 +577,14 @@ async fn acp_close_session(
 // ---------------------------------------------------------------------------
 // Server MCP locale esposto da Connsole (loopback + Bearer token)
 // ---------------------------------------------------------------------------
+
+#[tauri::command]
+async fn mcp_set_citrix_mode(
+    state: State<'_, AppState>,
+    active: bool,
+) -> Result<McpServerStatus, String> {
+    Ok(state.mcp.set_citrix_mode(active).await)
+}
 
 #[tauri::command]
 async fn mcp_get_status(state: State<'_, AppState>) -> Result<McpServerStatus, String> {
@@ -1062,7 +1080,6 @@ pub fn run() {
         ssh.clone(),
         enterprise_policy.allow_sftp,
         runtime_profile.is_remote_session || runtime_profile.is_citrix_ica,
-        runtime_profile.windows_session_id,
     );
     let mcp_for_setup = mcp.clone();
 
@@ -1142,6 +1159,7 @@ pub fn run() {
             acp_respond_permission,
             acp_close_session,
             mcp_get_status,
+            mcp_set_citrix_mode,
             mcp_start_server,
             mcp_stop_server,
             mcp_update_permissions,

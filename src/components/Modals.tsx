@@ -343,7 +343,9 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                     placeholder={
                       editingSession
                         ? 'Lascia vuoto per mantenere salvata'
-                        : 'Salvata cifrata nel Vault (mai in SQLite/YAML)'
+                        : authMethod === 'portable-vault'
+                          ? 'Al salvataggio chiede la master password'
+                          : 'Salvata cifrata in Windows (mai in SQLite/YAML)'
                     }
                     className="w-full px-3 py-2 bg-[#0D1016] border border-[#262E3D] rounded text-[#E6EDF3] placeholder-[#64748B]"
                   />

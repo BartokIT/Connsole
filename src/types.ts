@@ -37,7 +37,11 @@ export type ProxyMode = 'system' | 'manual' | 'none';
 /** 'windows' = accesso dell'utente corrente (Negotiate/NTLM) */
 export type ProxyAuthMode = 'windows' | 'credentials' | 'none';
 
+/** `auto`: attiva quando Connsole rileva di girare in una sessione Citrix/RDSH */
+export type CitrixMode = 'auto' | 'on' | 'off';
+
 export interface AppSettings {
+  citrixMode: CitrixMode;
   proxyMode: ProxyMode;
   manualHttpProxy: string;
   manualHttpsProxy: string;
@@ -159,7 +163,7 @@ export interface McpPermissions {
 export interface LocalMcpState {
   enabled: boolean;
   port: number;
-  transport: 'loopback-http' | 'named-pipe';
+  transport: 'loopback-http';
   authTokenPreview: string;
   permissions: McpPermissions;
   totalCalls: number;

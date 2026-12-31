@@ -1369,7 +1369,8 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
               <button
                 type="button"
                 onClick={onToggleMcpEnabled}
-                className={`px-2 py-0.5 rounded text-[10.5px] font-semibold border cursor-pointer ${
+                disabled={envProfile.citrixRdshMode && !localMcp.enabled}
+                className={`px-2 py-0.5 rounded text-[10.5px] font-semibold border cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                   localMcp.enabled
                     ? 'bg-[#12291E] border-[#4ADE80]/50 text-[#4ADE80]'
                     : 'bg-[#1C222E] border-[#2E384B] text-[#8B98AD]'
@@ -1385,7 +1386,7 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
                   Endpoint:{' '}
                   <span className="text-[#4CC2FF]">
                     {envProfile.citrixRdshMode
-                      ? '\\\\.\\pipe\\connsole-mcp-sid'
+                      ? 'non disponibile in modalità Citrix'
                       : `http://127.0.0.1:${localMcp.port}/mcp`}
                   </span>
                 </div>

@@ -17,44 +17,6 @@ pub struct RuntimeProfile {
     pub ephemeral_tunnel_ports_recommended: bool,
 }
 
-fn default_true() -> bool {
-    true
-}
-
-/// Policy enterprise opzionale caricata da `C:\ProgramData\Connsole\policy.json` (sola lettura).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EnterprisePolicy {
-    pub allow_port_forwarding: bool,
-    pub allow_sftp: bool,
-    pub allow_portable_vault: bool,
-    pub enforce_ephemeral_tunnel_ports: bool,
-    #[serde(default = "default_true")]
-    pub allow_osc52_clipboard: bool,
-    pub allow_ai_agents: bool,
-    pub allow_local_mcp_server: bool,
-    pub allowed_agent_ids: Option<Vec<String>>,
-    pub allowed_ssh_hosts: Option<Vec<String>>,
-    pub policy_source: String,
-}
-
-impl Default for EnterprisePolicy {
-    fn default() -> Self {
-        Self {
-            allow_port_forwarding: true,
-            allow_sftp: true,
-            allow_portable_vault: true,
-            enforce_ephemeral_tunnel_ports: false,
-            allow_osc52_clipboard: true,
-            allow_ai_agents: true,
-            allow_local_mcp_server: true,
-            allowed_agent_ids: None,
-            allowed_ssh_hosts: None,
-            policy_source: "default".to_string(),
-        }
-    }
-}
-
 /// Rileva se Connsole sta girando dentro una sessione Citrix ICA o Windows RDSH/Terminal Server.
 pub fn detect_runtime_profile() -> RuntimeProfile {
     let session_name = env::var("SESSIONNAME").unwrap_or_else(|_| "Console".to_string());
@@ -125,23 +87,6 @@ pub fn configure_windows_multiuser_env() -> RuntimeProfile {
     }
 
     profile
-}
-
-/// Carica `C:\ProgramData\Connsole\policy.json` (se presente) per restrizioni enterprise.
-pub fn load_enterprise_policy() -> EnterprisePolicy {
-    let program_data = env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".to_string());
-    let path = PathBuf::from(program_data).join("Connsole").join("policy.json");
-
-    match fs::read_to_string(&path) {
-        Ok(raw) => match serde_json::from_str::<EnterprisePolicy>(&raw) {
-            Ok(mut policy) => {
-                policy.policy_source = path.to_string_lossy().to_string();
-                policy
-            }
-            Err(_) => EnterprisePolicy::default(),
-        },
-        Err(_) => EnterprisePolicy::default(),
-    }
 }
 
 /// Guardia RAII per il Mutex Windows per-sessione (`Local\Connsole_<SessionId>`).

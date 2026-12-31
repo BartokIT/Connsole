@@ -91,7 +91,7 @@ export const INITIAL_LOCAL_MCP_STATE: LocalMcpState = {
   permissions: {
     listOpenTabs: true,
     readTerminalBuffer: true,
-    readSftpFile: true,
+    readSftpFile: false,
     proposeTerminalCommand: true,
   },
   totalCalls: 2,

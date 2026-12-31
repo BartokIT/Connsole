@@ -1,11 +1,14 @@
+mod http;
+
 use crate::ssh::SshManager;
 use anyhow::{anyhow, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use tauri::{AppHandle, Emitter};
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tokio::sync::{oneshot, Mutex};
 use uuid::Uuid;
@@ -28,7 +31,8 @@ impl Default for McpPermissions {
         Self {
             list_open_tabs: true,
             read_terminal_buffer: true,
-            read_sftp_file: true,
+            // Dà accesso a qualsiasi file delle sessioni SSH aperte: lo attiva l'utente
+            read_sftp_file: false,
             propose_terminal_command: true,
         }
     }
@@ -161,8 +165,10 @@ pub struct LocalMcpManager {
     buffers: TerminalBufferRegistry,
     ssh: SshManager,
     allow_sftp: bool,
+    /// In sessione Citrix/RDSH il server non viene avviato
     citrix_rdsh: bool,
-    windows_session_id: u32,
+    /// Modalità Citrix scelta nelle impostazioni: stesso effetto
+    citrix_mode: Arc<AtomicBool>,
     app_handle: Arc<StdMutex<Option<AppHandle>>>,
 }
 
@@ -172,7 +178,6 @@ impl LocalMcpManager {
         ssh: SshManager,
         allow_sftp: bool,
         citrix_rdsh: bool,
-        windows_session_id: u32,
     ) -> Self {
         Self {
             running: Arc::new(Mutex::new(None)),
@@ -181,7 +186,7 @@ impl LocalMcpManager {
             ssh,
             allow_sftp,
             citrix_rdsh,
-            windows_session_id,
+            citrix_mode: Arc::new(AtomicBool::new(false)),
             app_handle: Arc::new(StdMutex::new(None)),
         }
     }
@@ -208,11 +213,7 @@ impl LocalMcpManager {
                 enabled: false,
                 endpoint: String::new(),
                 port: None,
-                transport: if self.citrix_rdsh {
-                    "named-pipe".to_string()
-                } else {
-                    "loopback-http".to_string()
-                },
+                transport: "loopback-http".to_string(),
                 auth_token_preview: String::new(),
                 permissions: perms,
             },
@@ -233,6 +234,11 @@ impl LocalMcpManager {
     }
 
     pub async fn start(&self) -> Result<McpServerStatus> {
+        if self.citrix_rdsh || self.citrix_mode.load(Ordering::SeqCst) {
+            return Err(anyhow!(
+                "Il server MCP locale non è disponibile nelle sessioni e in modalità Citrix/RDSH."
+            ));
+        }
         {
             let guard = self.running.lock().await;
             if guard.is_some() {
@@ -253,23 +259,7 @@ impl LocalMcpManager {
             app_handle: Arc::clone(&self.app_handle),
         };
 
-        #[cfg(windows)]
-        if self.citrix_rdsh {
-            let pipe_name = format!(r"\\.\pipe\connsole-mcp-{}", self.windows_session_id);
-            let pipe_endpoint = pipe_name.clone();
-            spawn_windows_named_pipe_server(pipe_name, ctx, shutdown_rx)?;
-
-            *self.running.lock().await = Some(RunningMcp {
-                endpoint: pipe_endpoint,
-                port: None,
-                transport: "named-pipe".to_string(),
-                token,
-                shutdown_tx: Some(shutdown_tx),
-            });
-            return Ok(self.status().await);
-        }
-
-        // Workstation standard: loopback effimero 127.0.0.1:0 + Bearer token
+        // Loopback effimero 127.0.0.1:0 + Bearer token
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .map_err(|e| anyhow!("Impossibile avviare il server MCP locale: {}", e))?;
@@ -304,6 +294,16 @@ impl LocalMcpManager {
         Ok(self.status().await)
     }
 
+    /// Attivare la modalità Citrix ferma il server, se è in esecuzione.
+    pub async fn set_citrix_mode(&self, active: bool) -> McpServerStatus {
+        self.citrix_mode.store(active, Ordering::SeqCst);
+        if active {
+            self.stop().await
+        } else {
+            self.status().await
+        }
+    }
+
     pub async fn stop(&self) -> McpServerStatus {
         let prev = self.running.lock().await.take();
         if let Some(mut running) = prev {
@@ -325,107 +325,22 @@ struct McpDispatchContext {
     app_handle: Arc<StdMutex<Option<AppHandle>>>,
 }
 
-#[cfg(windows)]
-fn spawn_windows_named_pipe_server(
-    pipe_name: String,
-    ctx: McpDispatchContext,
-    mut shutdown_rx: oneshot::Receiver<()>,
-) -> Result<()> {
-    use tokio::net::windows::named_pipe::ServerOptions;
-
-    let mut server = ServerOptions::new()
-        .first_pipe_instance(true)
-        .reject_remote_clients(true)
-        .create(&pipe_name)
-        .map_err(|e| anyhow!("Impossibile creare Named Pipe MCP '{}': {}", pipe_name, e))?;
-
-    tokio::spawn(async move {
-        loop {
-            tokio::select! {
-                _ = &mut shutdown_rx => break,
-                res = server.connect() => {
-                    if res.is_err() {
-                        break;
-                    }
-                    let mut connected = server;
-                    let req_ctx = ctx.clone();
-                    tokio::spawn(async move {
-                        let _ = handle_http_mcp_stream(&mut connected, &req_ctx).await;
-                    });
-                    match ServerOptions::new()
-                        .reject_remote_clients(true)
-                        .create(&pipe_name)
-                    {
-                        Ok(next) => server = next,
-                        Err(_) => break,
-                    }
-                }
-            }
-        }
-    });
-
-    Ok(())
-}
+const REQUEST_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
 
 async fn handle_http_mcp_stream<S>(stream: &mut S, ctx: &McpDispatchContext) -> Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
-    // Leggi fino al separatore header/body (\r\n\r\n) e poi esattamente Content-Length byte
-    let mut raw_bytes = Vec::with_capacity(4096);
-    let mut tmp = [0u8; 4096];
-    let header_end = loop {
-        let n = stream.read(&mut tmp).await?;
-        if n == 0 {
+    let read = tokio::time::timeout(REQUEST_READ_TIMEOUT, http::read_request(stream, &ctx.expected_token));
+    let (http_method, body) = match read.await {
+        Ok(Ok(Ok((head, body)))) => (head.method, body),
+        Ok(Ok(Err(rejected))) => {
+            stream.write_all(rejected.response().as_bytes()).await?;
             return Ok(());
         }
-        raw_bytes.extend_from_slice(&tmp[..n]);
-        if let Some(pos) = raw_bytes.windows(4).position(|w| w == b"\r\n\r\n") {
-            break pos;
-        }
-        if raw_bytes.len() > 64 * 1024 {
-            return Ok(());
-        }
+        Ok(Err(err)) => return Err(err.into()),
+        Err(_) => return Ok(()),
     };
-
-    let headers_str = String::from_utf8_lossy(&raw_bytes[..header_end]).to_string();
-    let request_line = headers_str.lines().next().unwrap_or("");
-    let http_method = request_line.split_whitespace().next().unwrap_or("POST");
-
-    let content_length: usize = headers_str
-        .lines()
-        .find_map(|line| {
-            let (k, v) = line.split_once(':')?;
-            if k.trim().eq_ignore_ascii_case("content-length") {
-                v.trim().parse::<usize>().ok()
-            } else {
-                None
-            }
-        })
-        .unwrap_or(0);
-
-    let body_start = header_end + 4;
-    while raw_bytes.len() < body_start + content_length && raw_bytes.len() < 1024 * 1024 {
-        let n = stream.read(&mut tmp).await?;
-        if n == 0 {
-            break;
-        }
-        raw_bytes.extend_from_slice(&tmp[..n]);
-    }
-
-    let body_slice = &raw_bytes[body_start..(body_start + content_length).min(raw_bytes.len())];
-    let body = String::from_utf8_lossy(body_slice).trim().to_string();
-
-    let expected_header = format!("authorization: bearer {}", ctx.expected_token.to_lowercase());
-    let authorized = headers_str
-        .lines()
-        .any(|line| line.trim().to_lowercase() == expected_header);
-
-    if !authorized {
-        let resp = "HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 29\r\nConnection: close\r\n\r\n{\"error\":\"invalid_mcp_token\"}";
-        stream.write_all(resp.as_bytes()).await?;
-        return Ok(());
-    }
 
     // Specifica MCP Streamable HTTP: GET SSE non richiesto -> 405, DELETE chiusura sessione -> 200
     if http_method.eq_ignore_ascii_case("GET") {
@@ -464,7 +379,7 @@ where
                 "id": id,
                 "result": {
                     "protocolVersion": client_ver,
-                    "serverInfo": { "name": "connsole-local-mcp", "version": "0.3.2" },
+                    "serverInfo": { "name": "connsole-local-mcp", "version": env!("CARGO_PKG_VERSION") },
                     "capabilities": { "tools": { "listChanged": false } }
                 }
             })

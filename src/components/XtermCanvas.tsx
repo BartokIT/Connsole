@@ -7,6 +7,8 @@ import { SearchAddon } from '@xterm/addon-search';
 import { WebglAddon } from '@xterm/addon-webgl';
 import '@xterm/xterm/css/xterm.css';
 import { SessionProfile } from '../types';
+import { HostKeyDialog, HostKeyQuestion, parseHostKeyError } from './HostKeyDialog';
+import { ensureVaultUnlocked } from '../lib/vaultUnlock';
 import { TerminalThemeSpec } from '../data/terminalThemes';
 import {
   BastionHopPayload,
@@ -99,34 +101,8 @@ function decodeBase64Utf8(b64: string): string | null {
   }
 }
 
-interface HostKeyPromptState {
-  host: string;
-  port: number;
-  line: string;
-  fingerprint: string;
-  isBastion: boolean;
+interface HostKeyPromptState extends HostKeyQuestion {
   resolve: (accept: boolean) => void;
-}
-
-function parseHostKeyChangedError(msg: string): {
-  host: string;
-  port: number;
-  line: string;
-  fingerprint: string;
-  isBastion: boolean;
-} | null {
-  const idx = msg.indexOf('HOST_KEY_CHANGED|');
-  if (idx === -1) return null;
-  const isBastion = msg.slice(0, idx).toLowerCase().includes('bastion');
-  const parts = msg.slice(idx).split('|');
-  if (parts.length < 5) return null;
-  return {
-    host: parts[1],
-    port: Number(parts[2]) || 22,
-    line: parts[3],
-    fingerprint: parts.slice(4).join('|').trim(),
-    isBastion,
-  };
 }
 
 export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>(
@@ -536,6 +512,25 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
             );
           }
 
+          if (
+            session.authMethod === 'portable-vault' ||
+            bastionSession?.authMethod === 'portable-vault'
+          ) {
+            let problem: string | null = null;
+            try {
+              const unlocked = await ensureVaultUnlocked({ create: false });
+              if (!unlocked) problem = 'Connessione annullata: vault cifrato non sbloccato.';
+            } catch (err: unknown) {
+              problem = err instanceof Error ? err.message : String(err);
+            }
+            if (disposed) return;
+            if (problem) {
+              term.writeln(`\x1b[31m[connsole-ssh] ${problem}\x1b[0m`);
+              setDisconnectedReason(problem);
+              return;
+            }
+          }
+
           const needsInteractivePrompt =
             session.authMethod === 'password-prompt' ||
             bastionSession?.authMethod === 'password-prompt';
@@ -584,7 +579,7 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
               targetPassword = entered;
             }
 
-            let acceptChangedHostKey = false;
+            let acceptedHostKey: string | null = null;
             while (!disposed) {
               try {
                 const res = await tauriBridge.openSshPty(
@@ -602,7 +597,7 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
                     bastion: bastionPayload,
                     password: targetPassword,
                     trueColor: session.trueColor,
-                    acceptChangedHostKey,
+                    acceptedHostKey,
                   },
                   handleIncomingBytes,
                 );
@@ -622,10 +617,13 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
               } catch (err: unknown) {
                 if (disposed) return;
                 const msg = err instanceof Error ? err.message : String(err);
-                const changed = parseHostKeyChangedError(msg);
-                if (changed && !acceptChangedHostKey) {
+                const changed = parseHostKeyError(msg);
+                if (changed && changed.fingerprint !== acceptedHostKey) {
+                  const isNewHost = changed.kind === 'new';
                   term.writeln(
-                    `\x1b[33m[connsole-ssh] ATTENZIONE: la chiave host di ${changed.host}:${changed.port} è cambiata (known_hosts riga ${changed.line}, fingerprint ${changed.fingerprint}).\x1b[0m`,
+                    isNewHost
+                      ? `\x1b[33m[connsole-ssh] Prima connessione a ${changed.host}:${changed.port}: chiave host sconosciuta (fingerprint ${changed.fingerprint}).\x1b[0m`
+                      : `\x1b[33m[connsole-ssh] ATTENZIONE: la chiave host di ${changed.host}:${changed.port} è cambiata (known_hosts riga ${changed.line}, fingerprint ${changed.fingerprint}).\x1b[0m`,
                   );
                   const accepted = await new Promise<boolean>((resolve) => {
                     setHostKeyPrompt({ ...changed, resolve });
@@ -633,18 +631,18 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
                   setHostKeyPrompt(null);
                   if (disposed) return;
                   if (accepted) {
-                    acceptChangedHostKey = true;
+                    acceptedHostKey = changed.fingerprint;
                     term.writeln(
-                      `\x1b[36m[connsole-ssh]\x1b[0m Accettazione nuova chiave host e riconnessione in corso...`,
+                      `\x1b[36m[connsole-ssh]\x1b[0m Chiave host accettata, connessione in corso...`,
                     );
                     continue;
                   }
                   term.writeln(
-                    `\x1b[31m[connsole-ssh] Connessione rifiutata dall'utente: chiave host modificata non accettata.\x1b[0m`,
+                    `\x1b[31m[connsole-ssh] Connessione rifiutata dall'utente: chiave host non accettata.\x1b[0m`,
                   );
-                  setDisconnectedReason('Chiave host modificata non accettata.');
+                  setDisconnectedReason('Chiave host non accettata.');
                   onNotifyRef.current?.(
-                    `Connessione SSH rifiutata (${changed.host}:${changed.port}): chiave host modificata.`,
+                    `Connessione SSH rifiutata (${changed.host}:${changed.port}): chiave host non accettata.`,
                   );
                   return;
                 }
@@ -847,59 +845,7 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
           </div>
         )}
 
-        {hostKeyPrompt && (
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
-          >
-            <div className="w-full max-w-lg bg-[#151922] border border-[#F59E0B]/60 rounded-lg shadow-2xl overflow-hidden text-xs text-[#E6EDF3]">
-              <div className="flex items-center gap-2.5 px-5 py-3.5 bg-[#211A10] border-b border-[#F59E0B]/35">
-                <AlertTriangle className="w-4 h-4 text-[#FBBF24] shrink-0" />
-                <h3 className="text-sm font-semibold text-[#FDE68A]">
-                  Chiave host SSH modificata{hostKeyPrompt.isBastion ? ' (Bastion)' : ''}
-                </h3>
-              </div>
-
-              <div className="p-5 space-y-3 leading-relaxed text-[#CBD5E1]">
-                <p>
-                  La chiave del server{' '}
-                  <span className="font-mono font-semibold text-white">
-                    {hostKeyPrompt.host}:{hostKeyPrompt.port}
-                  </span>{' '}
-                  non corrisponde a quella salvata in{' '}
-                  <span className="font-mono text-[#9AA7BC]">~/.ssh/known_hosts</span> (riga{' '}
-                  {hostKeyPrompt.line}).
-                </p>
-                <div className="p-2.5 bg-[#0D1016] border border-[#262E3D] rounded font-mono text-[11px] space-y-1">
-                  <div className="text-[#8B98AD]">Nuovo fingerprint SHA-256:</div>
-                  <div className="text-[#4CC2FF] break-all">{hostKeyPrompt.fingerprint}</div>
-                </div>
-                <p className="text-[11px] text-[#9AA7BC]">
-                  Questo succede se il server o il container è stato ricreato, oppure in caso di attacco Man-in-the-Middle. Vuoi accettare la nuova chiave e aggiornare <span className="font-mono">known_hosts</span>?
-                </p>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 px-5 py-3 bg-[#11151D] border-t border-[#262E3D]">
-                <button
-                  type="button"
-                  autoFocus
-                  onClick={() => hostKeyPrompt.resolve(false)}
-                  className="px-3.5 py-2 bg-[#1C222E] hover:bg-[#262F40] border border-[#2D374B] text-[#E6EDF3] font-medium rounded cursor-pointer"
-                >
-                  Rifiuta connessione
-                </button>
-                <button
-                  type="button"
-                  onClick={() => hostKeyPrompt.resolve(true)}
-                  className="px-3.5 py-2 bg-[#F59E0B] hover:bg-[#FBBF24] text-[#0D1016] font-semibold rounded cursor-pointer"
-                >
-                  Accetta e aggiorna chiave
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        {hostKeyPrompt && <HostKeyDialog question={hostKeyPrompt} onAnswer={hostKeyPrompt.resolve} />}
       </div>
     );
   },

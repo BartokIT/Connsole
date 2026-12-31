@@ -720,11 +720,7 @@ export const AiAgentTabView: React.FC<AiAgentTabViewProps> = ({
               mcpState.enabled ? 'text-[#4ADE80]' : 'text-[#8B98AD]'
             }`}
           >
-            {mcpState.enabled
-              ? citrixRdshMode
-                ? 'MCP: Named Pipe'
-                : `MCP: :${mcpState.port}`
-              : 'MCP: Off'}
+            {mcpState.enabled ? `MCP: :${mcpState.port}` : 'MCP: Off'}
           </span>
 
           <button

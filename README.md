@@ -25,7 +25,7 @@
 ### Terminali nativi Windows & SSHv2
 - **ConPTY nativo (`portable-pty`)**: supporto completo per **PowerShell**, **Prompt dei comandi (CMD)**, **WSL2** e **Bash incorporata** (senza installazioni né diritti di amministratore).
 - **SSHv2 nativo in Rust (`russh`)**:
-  - Verifica host key contro `~/.ssh/known_hosts` con **TOFU** (Trust On First Use) e blocco immediato con alert in caso di mismatch **MITM**.
+  - Verifica host key contro `~/.ssh/known_hosts` con **conferma dell'impronta** alla prima connessione e blocco con avviso se la chiave cambia (**MITM**).
   - Autenticazione tramite **chiave privata** (Ed25519 / ECDSA / RSA), **Windows OpenSSH Agent / Pageant**, **Windows Credential Manager (DPAPI)** e **Portable Encrypted Vault**.
   - Piena compatibilità **TUI** (`tmux`, Python Textual, Ratatui, Bubble Tea, `htop`, `vim`): `xterm-256color`, `COLORTERM=truecolor`, Mouse SGR 1006, Alternate Screen (`CSI ?1049h`), `SIGWINCH` live su resize e `OSC 52` clipboard remota governata da policy.
 - **Renderer adattivo `xterm.js`**: `WebglAddon` (60fps) su workstation Windows 11, fallback automatico su Canvas/DOM throttled a 30fps in ambienti Citrix/RDSH, ricerca buffer (`SearchAddon`) e copia/incolla sicuro con bracketed paste.
@@ -41,7 +41,7 @@
 ### Persistenza & Sicurezza Credenziali
 - **SQLite locale (`%APPDATA%\Connsole\connsole.db`)**: persistenza transazionale con `PRAGMA journal_mode = DELETE;` (compatibile con profili di rete Citrix UPM / FSLogix).
 - **Windows Credential Manager (DPAPI)**: integrazione nativa Win32 (`keyring` `windows-native`) per memorizzare password SSH cifrate nel profilo Windows.
-- **Portable Encrypted Vault**: archivio portabile cifrato `%APPDATA%\Connsole\vault.bin` con derivazione chiave **Argon2id**, cifratura autenticata **AES-256-GCM** e pulizia RAM tramite `zeroize`.
+- **Portable Encrypted Vault**: archivio portabile cifrato `%APPDATA%\Connsole\vault.bin` con derivazione chiave **Argon2id**, cifratura autenticata **AES-256-GCM** e pulizia RAM tramite `zeroize`. La master password si sceglie al primo salvataggio e si chiede una volta per avvio.
 
 ---
 
@@ -52,7 +52,7 @@ Connsole integra un tab dedicato per eseguire **agenti AI CLI locali sull'host W
 - **Agenti supportati con auto-discovery**: Antigravity CLI (`agy acp`), Claude Code (`claude-agent-acp`), Codex CLI (`codex-acp`), Gemini CLI (`gemini --acp`), OpenCode (`opencode acp`) e Goose (`goose acp`).
 - **Installazione CLI one-click senza diritti admin**: se un agente non è rilevato, il pulsante **Installa CLI** apre un tab `cmd.exe` e installa automaticamente il CLI (con bootstrap portabile user-local di Node.js/npm se assente).
 - **Esperienza nativa**: rendering **Markdown** con blocchi codice copiabili, menu comandi **`/`** dinamico (`available_commands_update` + `/model`, `/auto`, `/mode`, `/clear`), cambio modello live (`session/set_model`), card di approvazione `session/request_permission` e toggle per-tab **Auto-Approva**.
-- **Server MCP locale di Connsole**: espone in modo controllato (`127.0.0.1:<ephemeral>` con Bearer token per-avvio, oppure Named Pipe per-sessione su Citrix) 4 tool sui terminali reali:
+- **Server MCP locale di Connsole**: espone in modo controllato (`127.0.0.1:<ephemeral>` con Bearer token per-avvio; non disponibile in modalità Citrix/RDSH) 4 tool sui terminali reali:
   - `list_open_tabs`
   - `read_terminal_buffer` (ring-buffer rolling da 32 KiB con rimozione ANSI)
   - `read_sftp_file` (sola lettura)
@@ -65,8 +65,8 @@ Connsole integra un tab dedicato per eseguire **agenti AI CLI locali sull'host W
 Connsole rileva automaticamente `SM_REMOTESESSION` e `SESSIONNAME=ICA-*` all'avvio:
 - Isola la cache WebView2 in `%LOCALAPPDATA%\Connsole\WebView2\session-<SessionId>` (mai in `%APPDATA%` roaming) e disabilita il GPU compositing (`--disable-gpu`) per evitare schermate nere senza vGPU.
 - Passa automaticamente al renderer `xterm.js` Canvas/DOM a 30fps, disabilita le animazioni CSS e forza la titlebar Win32 nativa (`use_native_titlebar`).
-- Acquisisce un mutex per-sessione `Local\Connsole_<SessionId>`, attiva il fallback su porte effimere per i tunnel locali e sposta il server MCP su Windows Named Pipe (`\\.\pipe\connsole-mcp-<SessionId>`).
-- Supporta policy enterprise in sola lettura da `C:\ProgramData\Connsole\policy.json` (`allowPortForwarding`, `allowSftp`, `allowPortableVault`, `allowOsc52Clipboard`, `allowAiAgents`, `allowLocalMcpServer`, `allowedAgentIds`).
+- Acquisisce un mutex per-sessione `Local\Connsole_<SessionId>`, attiva il fallback su porte effimere per i tunnel locali e tiene spento il server MCP locale. La modalità è automatica e si può forzare da **Impostazioni → Citrix**.
+- Supporta policy enterprise in sola lettura da `C:\ProgramData\Connsole\policy.json` (`allowPortForwarding`, `allowSftp`, `allowPortableVault`, `allowOsc52Clipboard`, `allowAiAgents`, `allowLocalMcpServer`, `allowedAgentIds`, `allowedSshHosts` con nomi esatti o `*.dominio`). Un file non valido blocca le funzioni soggette a policy.
 
 ---
 
@@ -90,7 +90,7 @@ Tutte le scorciatoie applicative sono confinate su `Ctrl+Shift+*` per lasciare l
 
 ## Installazione rapida (Windows 11 x64)
 
-1. Scarica `Connsole-v0.3.2-windows-x64.zip` dalla pagina [Releases](https://github.com/BartokIT/Connsole/releases/latest).
+1. Scarica `Connsole-v0.3.3-windows-x64.zip` dalla pagina [Releases](https://github.com/BartokIT/Connsole/releases/latest).
 2. Estrai l'archivio in una cartella a piacere (mantieni `Connsole.exe` e `WebView2Loader.dll` insieme).
 3. Avvia **`Connsole.exe`** (WebView2 è già preinstallato su Windows 11).
 

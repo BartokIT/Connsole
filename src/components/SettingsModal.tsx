@@ -12,7 +12,7 @@ import {
   Type,
   X,
 } from 'lucide-react';
-import { AppSettings, CustomTerminalTheme, ProxyMode } from '../types';
+import { AppSettings, CitrixMode, CustomTerminalTheme, ProxyMode } from '../types';
 import {
   buildThemeSpecFromCustom,
   TERMINAL_FONT_PRESETS,
@@ -28,6 +28,10 @@ import { ProxyAccessPanel } from './ProxyAccessPanel';
 
 interface SettingsModalProps {
   open: boolean;
+  /** Scheda mostrata all'apertura */
+  initialTab: SettingsTab;
+  /** Connsole gira in una sessione Citrix/RDSH */
+  citrixDetected: boolean;
   settings: AppSettings;
   proxyStatus: ProxyStatus | null;
   customThemes: CustomTerminalTheme[];
@@ -40,7 +44,7 @@ interface SettingsModalProps {
   onNotify?: (msg: string) => void;
 }
 
-type SettingsTab = 'proxy' | 'font' | 'themes' | 'citrix';
+export type SettingsTab = 'proxy' | 'font' | 'themes' | 'citrix';
 
 const EMPTY_CUSTOM_THEME: Omit<CustomTerminalTheme, 'id'> = {
   name: '',
@@ -59,6 +63,8 @@ const EMPTY_CUSTOM_THEME: Omit<CustomTerminalTheme, 'id'> = {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
+  initialTab,
+  citrixDetected,
   settings,
   proxyStatus,
   customThemes,
@@ -92,6 +98,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       .catch(() => {})
       .finally(() => setCheckingCitrix(false));
   }, []);
+
+  useEffect(() => {
+    if (open) setActiveTab(initialTab);
+  }, [open, initialTab]);
 
   useEffect(() => {
     if (open && activeTab === 'citrix' && !citrixInfo) {
@@ -181,7 +191,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               ['proxy', 'Proxy & Rete', Globe],
               ['font', 'Font & Terminale', Type],
               ['themes', 'Schemi Colori', Palette],
-              ['citrix', 'Citrix ICA', Monitor],
+              ['citrix', 'Citrix', Monitor],
             ] as const
           ).map(([id, label, Icon]) => (
             <button
@@ -654,6 +664,47 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {activeTab === 'citrix' && (
             <div className="space-y-4">
+              <div className="p-3.5 bg-[#11151D] border border-[#262E3D] rounded space-y-2.5">
+                <div>
+                  <div className="text-xs font-semibold text-white">Modalità Citrix / RDSH</div>
+                  <p className="text-[11px] text-[#8B98AD] mt-0.5 leading-relaxed">
+                    Vale per tutta l&apos;app: disegno del terminale senza GPU, niente animazioni,
+                    porte dei tunnel alternative se occupate da altri utenti, download SFTP sul
+                    disco del client Citrix. Il server MCP locale viene spento.
+                  </p>
+                </div>
+                <div role="radiogroup" aria-label="Modalità Citrix" className="grid grid-cols-3 gap-2 pt-1">
+                  {(
+                    [
+                      ['auto', 'Automatica', 'Attiva solo nelle sessioni Citrix/RDSH'],
+                      ['on', 'Sempre attiva', 'Anche su un PC normale'],
+                      ['off', 'Disattivata', 'Anche in sessione Citrix/RDSH'],
+                    ] as [CitrixMode, string, string][]
+                  ).map(([mode, title, desc]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="radio"
+                      aria-checked={settings.citrixMode === mode}
+                      onClick={() => onChangeSettings({ citrixMode: mode })}
+                      className={`p-2.5 rounded border text-left cursor-pointer transition-colors ${
+                        settings.citrixMode === mode
+                          ? 'bg-[#1A2436] border-[#4CC2FF] text-white'
+                          : 'bg-[#0D1016] border-[#262E3D] text-[#9AA7BC] hover:text-white'
+                      }`}
+                    >
+                      <div className="font-medium text-xs">{title}</div>
+                      <div className="text-[10.5px] text-[#7D8A9E] mt-0.5">{desc}</div>
+                    </button>
+                  ))}
+                </div>
+                <p className="text-[11px] text-[#8B98AD]">
+                  {citrixDetected
+                    ? 'Questa è una sessione Citrix/RDSH: il server MCP resta spento anche con la modalità disattivata.'
+                    : 'Questa non è una sessione Citrix/RDSH.'}
+                </p>
+              </div>
+
               <div className="p-4 bg-[#11151D] border border-[#262E3D] rounded space-y-3">
                 <div className="flex items-start justify-between gap-3">
                   <div>

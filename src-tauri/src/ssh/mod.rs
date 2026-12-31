@@ -1,18 +1,23 @@
+mod host_key;
+mod local_file;
+
 use crate::mcp::TerminalBufferRegistry;
 use crate::storage::{PortableEncryptedVault, VaultBackend, WindowsCredentialManager};
 use anyhow::{anyhow, Context, Result};
-use async_trait::async_trait;
 use russh::client;
 use russh::{Channel as RusshChannel, ChannelMsg};
-use russh_keys::key::PrivateKeyWithHashAlg;
-use russh_keys::known_hosts::{check_known_hosts_path, learn_known_hosts_path};
-use russh_keys::{load_secret_key, HashAlg, PublicKey};
+use russh::keys::key::PrivateKeyWithHashAlg;
+use host_key::{forget_host, host_key_state, order_algorithms, HostKeyState};
+use local_file::safe_local_file_name;
+use russh::keys::known_hosts::learn_known_hosts_path;
+use russh::keys::agent::AgentIdentity;
+use russh::keys::{load_secret_key, HashAlg, PublicKeyOrCertificate};
 use russh_sftp::client::SftpSession;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
 use std::net::{Ipv4Addr, Ipv6Addr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
@@ -64,8 +69,9 @@ pub struct SshOpenPayload {
     pub passphrase: Option<String>,
     #[serde(default = "default_true")]
     pub true_color: bool,
+    /// Impronta della chiave host, nuova o cambiata, che l'utente ha accettato
     #[serde(default)]
-    pub accept_changed_host_key: bool,
+    pub accepted_host_key: Option<String>,
 }
 
 fn default_true() -> bool {
@@ -114,8 +120,9 @@ pub struct TunnelSshTarget {
     pub passphrase: Option<String>,
     #[serde(default)]
     pub bastion: Option<BastionHopPayload>,
+    /// Impronta della chiave host, nuova o cambiata, che l'utente ha accettato
     #[serde(default)]
-    pub accept_changed_host_key: bool,
+    pub accepted_host_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -178,11 +185,11 @@ enum SshChannelCommand {
     Close,
 }
 
-/// Handler client `russh` con verifica `known_hosts` TOFU, protezione MITM e reverse forward `-R`.
+/// Handler client `russh` con verifica `known_hosts`, protezione MITM e reverse forward `-R`.
 pub struct ConnsoleSshHandler {
     host: String,
     port: u16,
-    accept_changed_host_key: bool,
+    accepted_host_key: Option<String>,
     host_key_notice: Arc<StdMutex<Option<String>>>,
     mitm_error: Arc<StdMutex<Option<String>>>,
     remote_forwards: Arc<Mutex<HashMap<u32, u16>>>,
@@ -192,7 +199,7 @@ impl ConnsoleSshHandler {
     fn new(
         host: String,
         port: u16,
-        accept_changed_host_key: bool,
+        accepted_host_key: Option<String>,
         host_key_notice: Arc<StdMutex<Option<String>>>,
         mitm_error: Arc<StdMutex<Option<String>>>,
         remote_forwards: Arc<Mutex<HashMap<u32, u16>>>,
@@ -200,7 +207,7 @@ impl ConnsoleSshHandler {
         Self {
             host,
             port,
-            accept_changed_host_key,
+            accepted_host_key,
             host_key_notice,
             mitm_error,
             remote_forwards,
@@ -216,139 +223,79 @@ fn connsole_known_hosts_path() -> PathBuf {
     }
 }
 
-fn remove_known_hosts_entry(path: &PathBuf, host: &str, port: u16, conflict_line: usize) -> Result<()> {
-    if !path.is_file() {
-        return Ok(());
-    }
-    let content = fs::read_to_string(path)?;
-    let bracketed = format!("[{}]:{}", host, port);
-    let kept: Vec<&str> = content
-        .lines()
-        .enumerate()
-        .filter(|(idx, line)| {
-            let line_no = idx + 1;
-            if line_no == conflict_line {
-                return false;
-            }
-            let first_field = line.split_whitespace().next().unwrap_or("");
-            if first_field.is_empty() || first_field.starts_with('#') {
-                return true;
-            }
-            let matches_host = first_field.split(',').any(|token| {
-                if port == 22 {
-                    token == host || token == bracketed
-                } else {
-                    token == bracketed
-                }
-            });
-            !matches_host
-        })
-        .map(|(_, line)| line)
-        .collect();
-    let mut updated = kept.join("\n");
-    if !updated.is_empty() {
-        updated.push('\n');
-    }
-    fs::write(path, updated)?;
-    Ok(())
+/// Configurazione per un server: tra gli algoritmi di chiave host vengono prima quelli delle
+/// chiavi già note, così un server noto presenta una chiave confrontabile.
+fn config_for_host(mut config: client::Config, host: &str, port: u16) -> Arc<client::Config> {
+    let algorithms = order_algorithms(&config.preferred.key, host, port, &connsole_known_hosts_path());
+    config.preferred.key = algorithms.into();
+    Arc::new(config)
 }
 
-#[async_trait]
 impl client::Handler for ConnsoleSshHandler {
     type Error = russh::Error;
 
     async fn check_server_key(
         &mut self,
-        server_public_key: &PublicKey,
+        server_key: &PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
         let kh_path = connsole_known_hosts_path();
         if let Some(parent) = kh_path.parent() {
             let _ = fs::create_dir_all(parent);
         }
-
-        match check_known_hosts_path(&self.host, self.port, server_public_key, &kh_path) {
-            Ok(true) => Ok(true),
-            Ok(false) => {
-                let learn_res =
-                    learn_known_hosts_path(&self.host, self.port, server_public_key, &kh_path);
-                let msg = match learn_res {
-                    Ok(()) => format!(
-                        "[connsole-ssh] TOFU: nuova host key per {}:{} salvata in ~/.ssh/known_hosts (fingerprint {}).",
-                        self.host,
-                        self.port,
-                        server_public_key.fingerprint(HashAlg::Sha256)
-                    ),
-                    Err(err) => format!(
-                        "[connsole-ssh] TOFU: host key accettata per {}:{} (impossibile aggiornare known_hosts: {}).",
-                        self.host, self.port, err
-                    ),
-                };
-                if let Ok(mut guard) = self.host_key_notice.lock() {
-                    *guard = Some(msg);
-                }
-                Ok(true)
+        let (host, port) = (self.host.as_str(), self.port);
+        let refuse = |alert: String| {
+            if let Ok(mut guard) = self.mitm_error.lock() {
+                *guard = Some(alert);
             }
-            Err(russh_keys::Error::KeyChanged { line }) => {
-                let fp = server_public_key.fingerprint(HashAlg::Sha256);
-                if self.accept_changed_host_key {
-                    let mut conflict_line = line;
-                    for _ in 0..32 {
-                        let _ = remove_known_hosts_entry(
-                            &kh_path,
-                            &self.host,
-                            self.port,
-                            conflict_line,
-                        );
-                        match check_known_hosts_path(
-                            &self.host,
-                            self.port,
-                            server_public_key,
-                            &kh_path,
-                        ) {
-                            Err(russh_keys::Error::KeyChanged { line: next_line }) => {
-                                conflict_line = next_line;
-                            }
-                            _ => break,
-                        }
-                    }
-                    let learn_res =
-                        learn_known_hosts_path(&self.host, self.port, server_public_key, &kh_path);
-                    let msg = match learn_res {
-                        Ok(()) => format!(
-                            "[connsole-ssh] Nuova chiave host per {}:{} accettata e aggiornata in ~/.ssh/known_hosts (fingerprint {}).",
-                            self.host, self.port, fp
-                        ),
-                        Err(err) => format!(
-                            "[connsole-ssh] Nuova chiave host per {}:{} accettata (impossibile aggiornare known_hosts: {}).",
-                            self.host, self.port, err
-                        ),
-                    };
-                    if let Ok(mut guard) = self.host_key_notice.lock() {
-                        *guard = Some(msg);
-                    }
-                    Ok(true)
-                } else {
-                    let alert = format!(
-                        "HOST_KEY_CHANGED|{}|{}|{}|{}",
-                        self.host, self.port, line, fp
-                    );
-                    if let Ok(mut guard) = self.mitm_error.lock() {
-                        *guard = Some(alert);
-                    }
-                    Ok(false)
-                }
+            Ok(false)
+        };
+        // I certificati host non vengono richiesti: non se ne potrebbe verificare l'autorità
+        let PublicKeyOrCertificate::PublicKey { key: server_public_key, .. } = server_key else {
+            return refuse(format!("{}:{} ha presentato un certificato host, non supportato.", self.host, self.port));
+        };
+
+        let fingerprint = server_public_key.fingerprint(HashAlg::Sha256).to_string();
+        // Una chiave nuova o cambiata passa solo se l'utente ne ha visto e accettato l'impronta
+        let accepted = self.accepted_host_key.as_deref() == Some(fingerprint.as_str());
+        let replaces_known_key = match host_key_state(host, port, server_public_key, &kh_path) {
+            Ok(HostKeyState::Known) => return Ok(true),
+            Ok(HostKeyState::New) if accepted => false,
+            Ok(HostKeyState::Changed { .. }) if accepted => true,
+            Ok(HostKeyState::New) => {
+                return refuse(format!("HOST_KEY_NEW|{host}|{port}|0|{fingerprint}"));
+            }
+            Ok(HostKeyState::Changed { line }) => {
+                return refuse(format!("HOST_KEY_CHANGED|{host}|{port}|{line}|{fingerprint}"));
+            }
+            Ok(HostKeyState::Revoked { line }) => {
+                return refuse(format!(
+                    "La chiave host di {host}:{port} è revocata in known_hosts (riga {line}): connessione rifiutata."
+                ));
             }
             Err(err) => {
-                let _ = learn_known_hosts_path(&self.host, self.port, server_public_key, &kh_path);
-                if let Ok(mut guard) = self.host_key_notice.lock() {
-                    *guard = Some(format!(
-                        "[connsole-ssh] TOFU: host key per {}:{} registrata (dettaglio lettura: {}).",
-                        self.host, self.port, err
-                    ));
-                }
-                Ok(true)
+                return refuse(format!(
+                    "Impossibile verificare la chiave host di {host}:{port}: {err:#}. Correggi {} e riprova.",
+                    kh_path.display()
+                ));
+            }
+        };
+
+        if replaces_known_key {
+            if let Err(err) = forget_host(host, port, &kh_path) {
+                return refuse(format!("Impossibile aggiornare known_hosts: {err:#}"));
             }
         }
+        let what = if replaces_known_key { "Nuova chiave host accettata" } else { "Chiave host accettata" };
+        let saved = match learn_known_hosts_path(host, port, server_public_key, &kh_path) {
+            Ok(()) => "salvata in ~/.ssh/known_hosts".to_string(),
+            Err(err) => format!("non salvata in known_hosts: {err}"),
+        };
+        if let Ok(mut guard) = self.host_key_notice.lock() {
+            *guard = Some(format!(
+                "[connsole-ssh] {what} per {host}:{port}, {saved} (fingerprint {fingerprint})."
+            ));
+        }
+        Ok(true)
     }
 
     async fn server_channel_open_forwarded_tcpip(
@@ -358,6 +305,7 @@ impl client::Handler for ConnsoleSshHandler {
         connected_port: u32,
         _originator_address: &str,
         _originator_port: u32,
+        reply: client::ChannelOpenHandle,
         _session: &mut client::Session,
     ) -> Result<(), Self::Error> {
         let target_local_port = self
@@ -367,7 +315,9 @@ impl client::Handler for ConnsoleSshHandler {
             .get(&connected_port)
             .copied();
 
+        // Senza un inoltro richiesto su quella porta, `reply` viene scartato e il canale rifiutato
         if let Some(local_port) = target_local_port {
+            reply.accept().await;
             tokio::spawn(async move {
                 if let Ok(mut local_stream) = TcpStream::connect(("127.0.0.1", local_port)).await {
                     let mut ssh_stream = channel.into_stream();
@@ -436,12 +386,14 @@ impl SshManager {
             return Err(anyhow!("Username SSH non specificato."));
         }
 
-        let config = Arc::new(client::Config {
-            inactivity_timeout: Some(Duration::from_secs(600)),
-            keepalive_interval: Some(Duration::from_secs(30)),
-            keepalive_max: 3,
-            ..Default::default()
-        });
+        let base_config = || {
+            let mut config = client::Config::default();
+            config.inactivity_timeout = Some(Duration::from_secs(600));
+            config.keepalive_interval = Some(Duration::from_secs(30));
+            config.keepalive_max = 3;
+            config
+        };
+        let config = config_for_host(base_config(), &host, port);
 
         let host_key_notice = Arc::new(StdMutex::new(None));
         let mitm_error = Arc::new(StdMutex::new(None));
@@ -449,7 +401,7 @@ impl SshManager {
         let handler = ConnsoleSshHandler::new(
             host.clone(),
             port,
-            payload.accept_changed_host_key,
+            payload.accepted_host_key.clone(),
             Arc::clone(&host_key_notice),
             Arc::clone(&mitm_error),
             Arc::clone(&remote_forwards),
@@ -471,14 +423,14 @@ impl SshManager {
             let b_handler = ConnsoleSshHandler::new(
                 b_host.clone(),
                 b_port,
-                payload.accept_changed_host_key,
+                payload.accepted_host_key.clone(),
                 Arc::clone(&b_notice),
                 Arc::clone(&b_mitm),
                 Arc::new(Mutex::new(HashMap::new())),
             );
 
             let mut b_handle =
-                match client::connect(Arc::clone(&config), (b_host.as_str(), b_port), b_handler)
+                match client::connect(config_for_host(base_config(), &b_host, b_port), (b_host.as_str(), b_port), b_handler)
                     .await
                 {
                     Ok(h) => h,
@@ -909,13 +861,17 @@ impl SshManager {
     }
 
     /// Download asincrono chunked (64 KiB) con Channel di progresso — evita freeze su `\\Client\C$`.
+    /// Salva in `local_dir` con il nome del file remoto reso sicuro e restituisce il percorso.
     pub async fn sftp_download_file(
         &self,
         pty_id: &str,
         remote_path: &str,
-        local_path: &str,
+        local_dir: &str,
         on_progress: Channel<SftpTransferProgress>,
-    ) -> Result<u64> {
+    ) -> Result<String> {
+        let local_dir = Path::new(local_dir);
+        let local_path = local_dir.join(safe_local_file_name(remote_path));
+        let local_path = local_path.as_path();
         let sftp = self.get_or_open_sftp(pty_id).await?;
         let total_bytes = sftp
             .metadata(remote_path)
@@ -929,12 +885,10 @@ impl SshManager {
             .await
             .with_context(|| format!("Impossibile aprire '{}' per il download", remote_path))?;
 
-        if let Some(parent) = PathBuf::from(local_path).parent() {
-            let _ = tokio::fs::create_dir_all(parent).await;
-        }
+        let _ = tokio::fs::create_dir_all(local_dir).await;
         let mut local_file = tokio::fs::File::create(local_path)
             .await
-            .with_context(|| format!("Impossibile creare il file locale '{}'", local_path))?;
+            .with_context(|| format!("Impossibile creare il file locale '{}'", local_path.display()))?;
 
         let mut buf = vec![0u8; SFTP_CHUNK_SIZE];
         let mut transferred: u64 = 0;
@@ -967,7 +921,7 @@ impl SshManager {
             percent: 100,
             done: true,
         });
-        Ok(transferred)
+        Ok(local_path.to_string_lossy().into_owned())
     }
 
     /// Upload asincrono chunked (64 KiB) con Channel di progresso — evita freeze su `\\Client\C$`.
@@ -1064,12 +1018,13 @@ impl SshManager {
         }
 
         // Keepalive attivo ogni 15s (max 3 fallimenti = 45s) per rilevare cadute di rete/VPN
-        let config = Arc::new(client::Config {
-            inactivity_timeout: None,
-            keepalive_interval: Some(Duration::from_secs(15)),
-            keepalive_max: 3,
-            ..Default::default()
-        });
+        let base_config = || {
+            let mut config = client::Config::default();
+            config.keepalive_interval = Some(Duration::from_secs(15));
+            config.keepalive_max = 3;
+            config
+        };
+        let config = config_for_host(base_config(), &host, port);
 
         let host_key_notice = Arc::new(StdMutex::new(None));
         let mitm_error = Arc::new(StdMutex::new(None));
@@ -1077,7 +1032,7 @@ impl SshManager {
         let handler = ConnsoleSshHandler::new(
             host.clone(),
             port,
-            target.accept_changed_host_key,
+            target.accepted_host_key.clone(),
             Arc::clone(&host_key_notice),
             Arc::clone(&mitm_error),
             Arc::clone(&remote_forwards),
@@ -1092,14 +1047,14 @@ impl SshManager {
             let b_handler = ConnsoleSshHandler::new(
                 b_host.clone(),
                 b_port,
-                target.accept_changed_host_key,
+                target.accepted_host_key.clone(),
                 Arc::clone(&b_notice),
                 Arc::clone(&b_mitm),
                 Arc::new(Mutex::new(HashMap::new())),
             );
 
             let mut b_handle =
-                match client::connect(Arc::clone(&config), (b_host.as_str(), b_port), b_handler)
+                match client::connect(config_for_host(base_config(), &b_host, b_port), (b_host.as_str(), b_port), b_handler)
                     .await
                 {
                     Ok(h) => h,
@@ -1658,13 +1613,12 @@ async fn authenticate_with_credentials(
                     key_path.display()
                 )
             })?;
-            let key_with_hash = PrivateKeyWithHashAlg::new(Arc::new(key_pair), None)
-                .context("Impossibile preparare la chiave privata SSH")?;
+            let key_with_hash = PrivateKeyWithHashAlg::new(Arc::new(key_pair), rsa_hash(handle).await);
             let ok = handle
                 .authenticate_publickey(username, key_with_hash)
                 .await
                 .context("Errore durante autenticazione SSH publickey")?;
-            if !ok {
+            if !ok.success() {
                 return Err(anyhow!(
                     "Autenticazione con chiave privata ({}) rifiutata dal server.",
                     key_path.display()
@@ -1685,7 +1639,7 @@ async fn authenticate_with_credentials(
                 .authenticate_password(username, password)
                 .await
                 .context("Errore durante autenticazione SSH con password")?;
-            if !ok {
+            if !ok.success() {
                 return Err(anyhow!(
                     "Autenticazione con password rifiutata per '{}@{}'.",
                     username,
@@ -1715,10 +1669,7 @@ async fn authenticate_with_credentials(
 
             let Some(password) = secret else {
                 return Err(anyhow!(
-                    "Nessuna password salvata nel Vault per '{}@{}' (sessione {}).",
-                    username,
-                    host,
-                    session_id
+                    "Nessuna password salvata per '{username}@{host}': modifica la sessione e inseriscila."
                 ));
             };
 
@@ -1726,7 +1677,7 @@ async fn authenticate_with_credentials(
                 .authenticate_password(username, password)
                 .await
                 .context("Errore durante autenticazione SSH con password")?;
-            if !ok {
+            if !ok.success() {
                 return Err(anyhow!(
                     "Autenticazione con password rifiutata per '{}@{}'.",
                     username,
@@ -1770,37 +1721,52 @@ fn expand_tilde(path: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
+/// L'algoritmo di firma per le chiavi RSA: il migliore tra quelli che il server dichiara, perché
+/// i server recenti rifiutano il vecchio `ssh-rsa` (SHA-1).
+async fn rsa_hash(handle: &client::Handle<ConnsoleSshHandler>) -> Option<HashAlg> {
+    handle.best_supported_rsa_hash().await.ok().flatten().flatten()
+}
+
+/// Prova le chiavi offerte da un agente finché il server ne accetta una.
+async fn try_agent_identities<S>(
+    handle: &mut client::Handle<ConnsoleSshHandler>,
+    username: &str,
+    identities: Vec<AgentIdentity>,
+    agent: &mut S,
+) -> bool
+where
+    S: russh::Signer,
+{
+    let hash = rsa_hash(handle).await;
+    for identity in identities {
+        // Solo chiavi semplici: i certificati utente non sono gestiti
+        let AgentIdentity::PublicKey { key, .. } = identity else { continue };
+        let result = handle.authenticate_publickey_with(username, key, hash, agent).await;
+        if result.is_ok_and(|outcome| outcome.success()) {
+            return true;
+        }
+    }
+    false
+}
+
 #[cfg(windows)]
 async fn authenticate_via_agent(
     handle: &mut client::Handle<ConnsoleSshHandler>,
     username: &str,
 ) -> Result<()> {
-    use russh_keys::agent::client::AgentClient;
+    use russh::keys::agent::client::AgentClient;
 
     if let Ok(mut agent) = AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent").await {
         if let Ok(identities) = agent.request_identities().await {
-            for identity in identities {
-                if matches!(
-                    handle
-                        .authenticate_publickey_with(username, identity, &mut agent)
-                        .await,
-                    Ok(true)
-                ) {
-                    return Ok(());
-                }
+            if try_agent_identities(handle, username, identities, &mut agent).await {
+                return Ok(());
             }
         }
     }
 
-    let mut pageant_agent = AgentClient::connect_pageant().await;
-    if let Ok(identities) = pageant_agent.request_identities().await {
-        for identity in identities {
-            if matches!(
-                handle
-                    .authenticate_publickey_with(username, identity, &mut pageant_agent)
-                    .await,
-                Ok(true)
-            ) {
+    if let Ok(mut pageant_agent) = AgentClient::connect_pageant().await {
+        if let Ok(identities) = pageant_agent.request_identities().await {
+            if try_agent_identities(handle, username, identities, &mut pageant_agent).await {
                 return Ok(());
             }
         }
@@ -1817,7 +1783,7 @@ async fn authenticate_via_agent(
     handle: &mut client::Handle<ConnsoleSshHandler>,
     username: &str,
 ) -> Result<()> {
-    use russh_keys::agent::client::AgentClient;
+    use russh::keys::agent::client::AgentClient;
 
     let mut agent = AgentClient::connect_env()
         .await
@@ -1827,15 +1793,8 @@ async fn authenticate_via_agent(
         .await
         .context("Impossibile leggere le chiavi da ssh-agent")?;
 
-    for identity in identities {
-        if matches!(
-            handle
-                .authenticate_publickey_with(username, identity, &mut agent)
-                .await,
-            Ok(true)
-        ) {
-            return Ok(());
-        }
+    if try_agent_identities(handle, username, identities, &mut agent).await {
+        return Ok(());
     }
 
     Err(anyhow!(
