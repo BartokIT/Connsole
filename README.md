@@ -1,146 +1,231 @@
 <p align="center">
-  <img src="src/assets/images/connsole-logo.svg" alt="Connsole Logo" width="220" />
+  <img src="src/assets/images/connsole-logo.svg" alt="Logo di Connsole" width="140" />
 </p>
 
 <h1 align="center">Connsole</h1>
 
 <p align="center">
-  <strong>All-in-one Windows 11 Terminal, SSHv2, SFTP &amp; Local AI Agent (ACP/MCP) Client</strong><br />
-  Built with <strong>Rust + Tauri v2</strong> and <strong>React + Tailwind CSS + xterm.js</strong>.
+  Client terminale per Windows 11 con SSH, SFTP, tunnel e agenti AI in un'unica finestra.
 </p>
 
 <p align="center">
-  <a href="https://github.com/BartokIT/Connsole/releases/latest">Download Windows x64</a> •
-  <a href="#caratteristiche-principali">Caratteristiche</a> •
-  <a href="#scorciatoie-da-tastiera">Scorciatoie</a> •
-  <a href="#agenti-ai-acp--server-mcp-locale">AI Agents (ACP) &amp; MCP</a> •
-  <a href="#citrix-virtual-apps--windows-rdsh">Citrix / RDSH</a> •
-  <a href="#sviluppo-e-build">Build</a>
+  <a href="https://github.com/BartokIT/Connsole/releases/latest"><img src="https://img.shields.io/github/v/release/BartokIT/Connsole?label=release" alt="Ultima release" /></a>
+  <img src="https://img.shields.io/badge/Windows%2011-x64-0067B8" alt="Windows 11 x64" />
+  <img src="https://img.shields.io/badge/Tauri%202-Rust%20%2B%20React-17808A" alt="Tauri 2, Rust e React" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licenza-MIT-4A5566" alt="Licenza MIT" /></a>
 </p>
 
----
+<p align="center">
+  <a href="#installazione">Installazione</a> ·
+  <a href="#funzionalità">Funzionalità</a> ·
+  <a href="#configurazione">Configurazione</a> ·
+  <a href="#sicurezza">Sicurezza</a> ·
+  <a href="#uso-in-azienda">Uso in azienda</a> ·
+  <a href="#sviluppo">Sviluppo</a>
+</p>
 
-## Caratteristiche principali
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/connsole-scuro.png" />
+    <img src="docs/images/connsole-chiaro.png" alt="Finestra di Connsole con l'albero delle sessioni e un terminale SSH (dati di esempio)" width="860" />
+  </picture>
+</p>
 
-### Terminali nativi Windows & SSHv2
-- **ConPTY nativo (`portable-pty`)**: supporto completo per **PowerShell**, **Prompt dei comandi (CMD)**, **WSL2** e **Bash incorporata** (senza installazioni né diritti di amministratore).
-- **SSHv2 nativo in Rust (`russh`)**:
-  - Verifica host key contro `~/.ssh/known_hosts` con **conferma dell'impronta** alla prima connessione e blocco con avviso se la chiave cambia (**MITM**).
-  - Autenticazione tramite **chiave privata** (Ed25519 / ECDSA / RSA), **Windows OpenSSH Agent / Pageant**, **Windows Credential Manager (DPAPI)** e **Portable Encrypted Vault**.
-  - Piena compatibilità **TUI** (`tmux`, Python Textual, Ratatui, Bubble Tea, `htop`, `vim`): `xterm-256color`, `COLORTERM=truecolor`, Mouse SGR 1006, Alternate Screen (`CSI ?1049h`), `SIGWINCH` live su resize e `OSC 52` clipboard remota governata da policy.
-- **Renderer adattivo `xterm.js`**: `WebglAddon` (60fps) su workstation Windows 11, fallback automatico su Canvas/DOM throttled a 30fps in ambienti Citrix/RDSH, ricerca buffer (`SearchAddon`) e copia/incolla sicuro con bracketed paste.
+Connsole riunisce terminali locali, sessioni SSH, trasferimento file e tunnel in un'applicazione portabile: non richiede installazione né diritti di amministratore. È pensato anche per gli ambienti aziendali, con supporto per proxy autenticati, sessioni Citrix/RDSH e policy centralizzate.
 
-### Session Manager, Split, SFTP, Tunnel & Multi-Exec
-- **Albero gerarchico con ereditarietà**: organizza le sessioni in cartelle annidate con ereditarietà automatica dello **schema colori terminale** (chiaro o scuro come l'app, sempre chiaro, sempre scuro, *Produzione Crimson*, *Nord*, *Dracula*, *Solarized Dark*, *Monokai Pro*) e del **tunnel SSH automatico**.
-- **Tema chiaro e scuro**: segue Windows oppure si fissa da **Impostazioni → Aspetto**; ogni sessione o cartella può avere il proprio.
-- **Import / Export YAML dichiarativo**: esporta e importa l'intera struttura cartelle/sessioni senza mai scrivere credenziali in chiaro.
-- **Tab stile VS Code & Split ridimensionabili**: menu contestuale sui tab, rinomina inline, split orizzontali/verticali fino a 4 pannelli con divisori trascinabili e persistenza delle sessioni al cambio tab.
-- **SFTP multiplexato (`russh-sftp`)**: browser file sulla stessa connessione SSH con **sincronizzazione bidirezionale `OSC 7`** (con pausa automatica dentro `tmux`/TUI), editor integrato e trasferimenti asincroni chunked a 64 KiB (sicuri contro i freeze su `\\Client\C$`).
-- **Tunnel SSH nativi**: port forwarding locale (`-L` `direct-tcpip`), remoto (`-R` `tcpip-forward`) e proxy dinamico **SOCKS5 (`-D`)**, con avvio automatico alla connessione della sessione.
-- **Multi-Exec & Macro**: invio simultaneo di comandi a più pannelli ConPTY/SSH selezionati ed esecuzione sequenziale di macro registrabili.
+## Installazione
 
-### Persistenza & Sicurezza Credenziali
-- **SQLite locale (`%APPDATA%\Connsole\connsole.db`)**: persistenza transazionale con `PRAGMA journal_mode = DELETE;` (compatibile con profili di rete Citrix UPM / FSLogix).
-- **Windows Credential Manager (DPAPI)**: integrazione nativa Win32 (`keyring` `windows-native`) per memorizzare password SSH cifrate nel profilo Windows.
-- **Portable Encrypted Vault**: archivio portabile cifrato `%APPDATA%\Connsole\vault.bin` con derivazione chiave **Argon2id**, cifratura autenticata **AES-256-GCM** e pulizia RAM tramite `zeroize`. La master password si sceglie al primo salvataggio e si chiede una volta per avvio.
+1. Scarica lo zip dalla pagina dell'[ultima release](https://github.com/BartokIT/Connsole/releases/latest).
+2. Estrailo in una cartella a scelta, tenendo insieme `Connsole.exe` e `WebView2Loader.dll`.
+3. Avvia `Connsole.exe`.
 
----
+**Requisiti:** Windows 11 x64. WebView2 è già incluso nel sistema.
 
-## Agenti AI (ACP) & Server MCP Locale
+> [!NOTE]
+> L'eseguibile non è firmato digitalmente, quindi al primo avvio Windows SmartScreen può mostrare un avviso.
 
-Connsole integra un tab dedicato per eseguire **agenti AI CLI locali sull'host Windows** tramite **ACP (Agent Client Protocol — JSON-RPC 2.0 su `stdio`)**, isolati dalle sessioni SSH/WSL:
+## Funzionalità
 
-- **Agenti supportati con auto-discovery**: Antigravity CLI (`agy acp`), Claude Code (`claude-agent-acp`), Codex CLI (`codex-acp`), Gemini CLI (`gemini --acp`), OpenCode (`opencode acp`) e Goose (`goose acp`).
-- **Installazione CLI one-click senza diritti admin**: se un agente non è rilevato, il pulsante **Installa CLI** apre un tab `cmd.exe` e installa automaticamente il CLI (con bootstrap portabile user-local di Node.js/npm se assente).
-- **Esperienza nativa**: rendering **Markdown** con blocchi codice copiabili, menu comandi **`/`** dinamico (`available_commands_update` + `/model`, `/auto`, `/mode`, `/clear`), cambio modello live (`session/set_model`), card di approvazione `session/request_permission` e toggle per-tab **Auto-Approva**.
-- **Server MCP locale di Connsole**: espone in modo controllato (`127.0.0.1:<ephemeral>` con Bearer token per-avvio; non disponibile in modalità Citrix/RDSH) 4 tool sui terminali reali:
-  - `list_open_tabs`
-  - `read_terminal_buffer` (ring-buffer rolling da 32 KiB con rimozione ANSI)
-  - `read_sftp_file` (sola lettura)
-  - `propose_terminal_command` (richiede **sempre** conferma manuale esplicita nella UI)
+### Terminali
 
----
+- **Shell locali**: PowerShell, Prompt dei comandi, WSL2 e una [Bash incorporata](#bash-incorporata) pronta all'uso.
+- **SSH**: accesso con password, chiave privata oppure agente SSH (OpenSSH per Windows e Pageant), e collegamento attraverso un bastion (ProxyJump).
+- **Programmi a schermo intero**: `tmux`, `vim`, `htop` e simili funzionano con mouse, colori a 24 bit e ridimensionamento.
+- **Schede e pannelli**: fino a quattro pannelli per scheda, affiancati o sovrapposti.
 
-## Citrix Virtual Apps / Windows RDSH
+### Sessioni
 
-Connsole rileva automaticamente `SM_REMOTESESSION` e `SESSIONNAME=ICA-*` all'avvio:
-- Isola la cache WebView2 in `%LOCALAPPDATA%\Connsole\WebView2\session-<SessionId>` (mai in `%APPDATA%` roaming) e disabilita il GPU compositing (`--disable-gpu`) per evitare schermate nere senza vGPU.
-- Passa automaticamente al renderer `xterm.js` Canvas/DOM a 30fps, disabilita le animazioni CSS e forza la titlebar Win32 nativa (`use_native_titlebar`).
-- Acquisisce un mutex per-sessione `Local\Connsole_<SessionId>`, attiva il fallback su porte effimere per i tunnel locali e tiene spento il server MCP locale. La modalità è automatica e si può forzare da **Impostazioni → Citrix**.
-- Supporta policy enterprise in sola lettura da `C:\ProgramData\Connsole\policy.json` (`allowPortForwarding`, `allowSftp`, `allowPortableVault`, `allowOsc52Clipboard`, `allowAiAgents`, `allowLocalMcpServer`, `allowedAgentIds`, `allowedSshHosts` con nomi esatti o `*.dominio`). Un file non valido blocca le funzioni soggette a policy.
+- **Cartelle con ereditarietà**: tema del terminale, bastion e colore identificativo si impostano su una cartella e valgono per tutto il suo contenuto.
+- **Importazione ed esportazione YAML** di cartelle e sessioni, senza credenziali.
+- **Multi-Exec** per inviare lo stesso comando a più pannelli, e **macro** per le sequenze ricorrenti.
 
----
+### File e tunnel
 
-## Scorciatoie da tastiera
+- **SFTP** sulla stessa connessione SSH, con editor integrato e cartella sincronizzata con quella del terminale.
+- **Tunnel SSH** locali (`-L`), remoti (`-R`) e dinamici SOCKS5 (`-D`), con avvio automatico insieme alla sessione.
 
-Tutte le scorciatoie applicative sono confinate su `Ctrl+Shift+*` per lasciare liberi `Ctrl+B`, `Tab`, `Esc`, `Alt+Frecce` e `F1–F12` per `tmux`, `vim` e applicazioni TUI:
+### Agenti AI
+
+Connsole esegue sul PC gli agenti AI da riga di comando, in una scheda dedicata, tramite [Agent Client Protocol](https://agentclientprotocol.com). Riconosce Antigravity, Claude Code, Codex, Gemini CLI, OpenCode e Goose, e propone l'installazione di quelli mancanti.
+
+Un **server MCP locale**, spento finché non lo attivi, permette agli agenti di lavorare con i terminali aperti:
+
+| Strumento | Cosa permette |
+| --- | --- |
+| `list_open_tabs` | Elencare le schede aperte |
+| `read_terminal_buffer` | Leggere l'output recente di un terminale |
+| `read_sftp_file` | Leggere un file remoto (disattivato all'inizio) |
+| `propose_terminal_command` | Proporre un comando, eseguito solo dopo la tua conferma |
+
+### Sessioni Citrix
+
+I file `.ica` si aprono in una scheda di Connsole, tramite l'app Citrix Workspace installata sul PC. Da **Impostazioni → Citrix** puoi aggiungere Connsole al menu "Apri con" di Esplora file.
+
+### Scorciatoie da tastiera
+
+Le scorciatoie dell'app usano solo `Ctrl+Shift`, così le altre combinazioni restano ai programmi nel terminale.
 
 | Scorciatoia | Azione |
 | --- | --- |
-| `Ctrl+Shift+B` | Mostra / nascondi sidebar |
-| `Ctrl+Shift+T` | Nuova scheda terminale |
-| `Ctrl+Shift+W` | Chiudi scheda attiva |
-| `Ctrl+Shift+D` | Split a destra |
-| `Ctrl+Shift+E` | Split sotto |
-| `Ctrl+Shift+M` | Attiva / disattiva Multi-Exec |
-| `Ctrl+Shift+A` | Apri nuovo tab Agente AI (ACP) |
-| `Ctrl+C` / `Ctrl+Shift+C` | Copia testo selezionato (`Ctrl+C` invia `SIGINT` se nessuna selezione) |
-| `Ctrl+V` / `Ctrl+Shift+V` | Incolla nel terminale (bracketed paste) |
+| `Ctrl+Shift+T` | Apre un'altra scheda della sessione attiva |
+| `Ctrl+Shift+W` | Chiude la scheda |
+| `Ctrl+Shift+D` | Divide a destra |
+| `Ctrl+Shift+E` | Divide in basso |
+| `Ctrl+Shift+B` | Mostra o nasconde il pannello laterale |
+| `Ctrl+Shift+M` | Attiva o disattiva Multi-Exec |
+| `Ctrl+Shift+A` | Apre un agente AI |
+| `Ctrl+C`, `Ctrl+Shift+C` | Copia la selezione; senza selezione, `Ctrl+C` interrompe il programma |
+| `Ctrl+V`, `Ctrl+Shift+V` | Incolla |
 
----
+## Configurazione
 
-## Installazione rapida (Windows 11 x64)
+### Tema
 
-1. Scarica `Connsole-v0.4.0-windows-x64.zip` dalla pagina [Releases](https://github.com/BartokIT/Connsole/releases/latest).
-2. Estrai l'archivio in una cartella a piacere (mantieni `Connsole.exe` e `WebView2Loader.dll` insieme).
-3. Avvia **`Connsole.exe`** (WebView2 è già preinstallato su Windows 11).
+L'app segue il tema chiaro o scuro di Windows; da **Impostazioni → Aspetto** puoi fissarne uno. Ogni sessione o cartella può avere un tema proprio, scelto tra quelli inclusi o creato da te.
 
----
+### Proxy
 
-### Proxy aziendale
+In **Impostazioni → Proxy & Rete** scegli il proxy di Windows, compreso lo script di configurazione (PAC), un indirizzo manuale o nessun proxy. Se il proxy richiede l'accesso, Connsole si autentica al posto di `curl`, `npm`, `git` e degli altri programmi nei terminali locali:
 
-In **Impostazioni → Proxy & Rete** Connsole usa il proxy di Windows, compreso lo **script di configurazione (PAC)**, oppure un indirizzo manuale. Se il proxy richiede l'accesso, un piccolo proxy locale su `127.0.0.1` si autentica al posto di `curl`, `npm`, `git` e degli altri programmi nei terminali locali:
+- **Accesso Windows**: Negotiate (Kerberos o NTLM), senza inserire la password.
+- **Utente e password**: Negotiate, NTLM o Basic, con la password in Gestione credenziali di Windows.
 
-- **Accesso Windows**: Negotiate (Kerberos o NTLM) e NTLM, senza scrivere la password.
-- **Utente e password**: Negotiate, NTLM o Basic; la password è in Gestione credenziali di Windows. Dopo un rifiuto Connsole non riprova, per non bloccare l'account.
+Il pulsante **Prova** mostra quale proxy e quale autenticazione vengono usati per un sito.
 
-Il pulsante **Prova** mostra quale proxy e quale autenticazione vengono usati per un sito. Limiti: il rilevamento automatico (WPAD) non è supportato, i terminali WSL2 e le connessioni SSH non usano il proxy, e i proxy `https://` o `socks://` vengono passati ai programmi senza autenticazione.
+<details>
+<summary>Limiti</summary>
+
+- Il rilevamento automatico del proxy (WPAD) non è supportato.
+- I terminali WSL2 e le connessioni SSH non usano il proxy.
+- I proxy `https://` e `socks://` vengono passati ai programmi senza autenticazione.
+
+</details>
 
 ### Bash incorporata
 
-Crea una sessione con protocollo **Bash (incorporata)**: non serve installare nulla. Include `bash`, i comandi di base (`ls`, `cat`, `cp`, `sort`...), `grep`, `sed`, `awk`, `find`, `less`, `tar`, `diff`, `tree`, `file` e gli editor `nano` e `vim` (in versione ridotta, senza manuale in linea); la home è la cartella utente di Windows e restano disponibili i programmi del `PATH` di Windows. Al primo avvio viene estratta in `%LOCALAPPDATA%\Connsole\bash` (circa 40 MB).
+Una sessione con protocollo **Bash (incorporata)** offre `bash`, i comandi di base, `grep`, `sed`, `awk`, `find`, `less`, `tar`, `diff`, `tree`, `file`, `nano` e `vim`. La home è la cartella utente di Windows e i programmi del `PATH` restano disponibili. Al primo avvio occupa circa 40 MB in `%LOCALAPPDATA%\Connsole\bash`.
 
-I componenti provengono senza modifiche da [MSYS2](https://www.msys2.org); licenze e versioni sono in `usr\share\licenses` dentro quella cartella, i sorgenti su [repo.msys2.org](https://repo.msys2.org/msys/sources/).
+I componenti provengono senza modifiche da [MSYS2](https://www.msys2.org). Le licenze sono in `usr\share\licenses` dentro quella cartella, i sorgenti su [repo.msys2.org](https://repo.msys2.org/msys/sources/).
 
----
+### Dove sono i dati
 
-## Sviluppo e Build
+| Percorso | Contenuto |
+| --- | --- |
+| `%APPDATA%\Connsole\connsole.db` | Sessioni, cartelle, tunnel e macro |
+| `%APPDATA%\Connsole\vault.bin` | Vault cifrato, se creato |
+| `%LOCALAPPDATA%\Connsole` | Cache dell'interfaccia e Bash incorporata |
+| `%USERPROFILE%\.ssh\known_hosts` | Chiavi dei server SSH accettate |
 
-### Prerequisiti locali (Windows)
-- **Node.js 22+**, **Rust 1.92+** e **Visual Studio Build Tools (C++)**
+## Sicurezza
+
+- **Identità dei server**: alla prima connessione Connsole mostra l'impronta della chiave e chiede conferma. Se la chiave di un server noto cambia, la connessione viene bloccata con un avviso.
+- **Credenziali**: le password si salvano in Gestione credenziali di Windows oppure in un vault portabile, cifrato con AES-256-GCM e chiave derivata con Argon2id. La master password del vault non è recuperabile.
+- **Server MCP**: accetta solo connessioni dal PC, con un token diverso a ogni avvio.
+
+## Uso in azienda
+
+### Citrix e Remote Desktop
+
+Nelle sessioni Citrix Virtual Apps e RDSH Connsole si adatta da solo: disegna senza GPU, riduce le animazioni, separa i dati temporanei di ogni sessione, usa porte alternative per i tunnel già occupati e tiene spento il server MCP. La modalità si può forzare da **Impostazioni → Citrix**.
+
+### Policy centralizzata
+
+Un amministratore può limitare le funzioni con il file `C:\ProgramData\Connsole\policy.json`. Tutti i campi sono facoltativi: quelli assenti non impongono restrizioni.
+
+```json
+{
+  "allowSftp": true,
+  "allowPortForwarding": false,
+  "allowPortableVault": true,
+  "allowOsc52Clipboard": false,
+  "allowAiAgents": true,
+  "allowLocalMcpServer": false,
+  "enforceEphemeralTunnelPorts": false,
+  "allowedAgentIds": ["claude-code"],
+  "allowedSshHosts": ["bastion.example.com", "*.lab.example.com"]
+}
+```
+
+> [!IMPORTANT]
+> Se il file non è valido o contiene un campo sconosciuto, Connsole blocca tutte le funzioni soggette a policy. Verificalo prima di distribuirlo.
+
+## Sviluppo
+
+| Cartella | Contenuto |
+| --- | --- |
+| `src` | Interfaccia: React, Tailwind CSS e xterm.js |
+| `src-tauri` | Backend in Rust: terminali, SSH, SFTP, proxy, Citrix, MCP |
+| `scripts` | Bash incorporata e simulatore Citrix |
+
+### Compilare su Windows
+
+Servono Node.js 22 o successivo, Rust 1.92 o successivo e Visual Studio Build Tools con i componenti C++.
 
 ```powershell
 npm install
-npx tauri dev       # sviluppo con hot-reload
-npx tauri build     # genera eseguibile e installer .msi / .exe
+npx tauri dev     # avvio in sviluppo
+npx tauri build   # eseguibile e installer
 ```
 
-### Build cross-compilata via Docker (senza toolchain locale)
+`npm run lint` controlla i tipi TypeScript.
+
+<details>
+<summary>Compilare con Docker, senza installare gli strumenti</summary>
 
 ```powershell
-# 1. Build frontend
+# Interfaccia
 docker run --rm -v "${PWD}:/workspace" -w /workspace node:22-bookworm bash -c "npm install && npm run lint && npm run build"
 
-# 2. Cross-compilazione release Windows x64 (con bundle frontend incorporato)
+# Eseguibile Windows x64
 docker run --rm -v "${PWD}:/workspace" -w /workspace/src-tauri rust:latest bash -c "apt-get update -qq && apt-get install -y -qq mingw-w64 && rustup target add x86_64-pc-windows-gnu && CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc CC_x86_64_pc_windows_gnu=x86_64-w64-mingw32-gcc AR_x86_64_pc_windows_gnu=x86_64-w64-mingw32-ar cargo build --release --features custom-protocol --target x86_64-pc-windows-gnu"
 ```
 
-La bash incorporata è in `src-tauri/resources/bash-minimal.tar.xz`; per aggiornarla usa `scripts/build-bash-bundle.sh`.
+L'eseguibile è `src-tauri/target/x86_64-pc-windows-gnu/release/connsole.exe`. Per avviarlo serve accanto anche `WebView2Loader.dll`, inclusa nello zip delle release.
 
-### Provare le sessioni Citrix senza un server
+</details>
+
+<details>
+<summary>Rigenerare la Bash incorporata</summary>
+
+L'archivio è `src-tauri/resources/bash-minimal.tar.xz`. Versioni e componenti si scelgono in `scripts/build-bash-bundle.sh`.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\citrix-sim\start.ps1
+docker run --rm -v "${PWD}:/workspace" -w /workspace node:22-bookworm bash scripts/build-bash-bundle.sh
 ```
 
-Avvia Connsole (l'ultima build in `dist-win`, oppure quella indicata con `-Connsole`) con un client Citrix simulato, senza toccare quello installato. Poi apri `scripts/citrix-sim/prova.ica` in un tab Citrix; la chiave `SimMode` del file simula altri casi (`desktop`, `fail`, `stubborn`, `viewer`).
+</details>
+
+<details>
+<summary>Provare le sessioni Citrix senza un server</summary>
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\citrix-sim\start.ps1 -Connsole percorso\Connsole.exe
+```
+
+Avvia Connsole con un client Citrix simulato, senza toccare quello installato. Apri poi `scripts/citrix-sim/prova.ica` in una scheda Citrix; la chiave `SimMode` del file simula altri casi (`desktop`, `fail`, `stubborn`, `viewer`).
+
+</details>
+
+## Licenza
+
+Connsole è distribuito con licenza [MIT](LICENSE). I componenti di terze parti mantengono la propria: in particolare, i programmi della [Bash incorporata](#bash-incorporata) sono in gran parte GPL.

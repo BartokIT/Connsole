@@ -3,6 +3,7 @@ name = "connsole"
 version = "0.4.0"
 description = "Connsole — Client terminale Windows 11 all-in-one (ConPTY, SSHv2, SFTP, Tunnel, Citrix RDSH)"
 authors = ["Connsole Team"]
+license = "MIT"
 edition = "2021"
 
 [lib]
