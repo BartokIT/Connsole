@@ -1,6 +1,6 @@
 [package]
 name = "connsole"
-version = "0.4.0"
+version = "0.5.0"
 description = "Connsole — Client terminale cross-platform (Windows & macOS: PTY, SSHv2, SFTP, Tunnel)"
 authors = ["Connsole Team"]
 license = "MIT"
