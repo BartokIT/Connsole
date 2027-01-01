@@ -3,10 +3,11 @@ use std::env;
 use std::fs;
 use std::path::PathBuf;
 
-/// Profilo runtime rilevato all'avvio su Windows (locale vs Citrix Virtual Apps / RDSH).
+/// Profilo runtime rilevato all'avvio (piattaforma e sessione locale vs Citrix/RDSH su Windows).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeProfile {
+    pub platform: String,
     pub is_remote_session: bool,
     pub is_citrix_ica: bool,
     pub session_name: String,
@@ -43,13 +44,20 @@ pub fn detect_runtime_profile() -> RuntimeProfile {
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
             .unwrap_or(false);
 
+    let use_native_titlebar = if cfg!(windows) {
+        is_remote_session || is_citrix_ica
+    } else {
+        true
+    };
+
     RuntimeProfile {
+        platform: env::consts::OS.to_string(),
         is_remote_session,
         is_citrix_ica,
         session_name,
         windows_session_id,
         gpu_disabled,
-        use_native_titlebar: is_remote_session || is_citrix_ica,
+        use_native_titlebar,
         webview2_data_dir: webview2_data_dir.to_string_lossy().to_string(),
         ephemeral_tunnel_ports_recommended: is_remote_session,
     }
@@ -73,17 +81,20 @@ pub fn resolve_webview2_user_data_dir(session_id: u32) -> PathBuf {
 pub fn configure_windows_multiuser_env() -> RuntimeProfile {
     let profile = detect_runtime_profile();
 
-    // Garantisce che la cartella WebView2 esista in LocalAppData
-    let _ = fs::create_dir_all(&profile.webview2_data_dir);
-    env::set_var("WEBVIEW2_USER_DATA_FOLDER", &profile.webview2_data_dir);
+    #[cfg(windows)]
+    {
+        // Garantisce che la cartella WebView2 esista in LocalAppData
+        let _ = fs::create_dir_all(&profile.webview2_data_dir);
+        env::set_var("WEBVIEW2_USER_DATA_FOLDER", &profile.webview2_data_dir);
 
-    if profile.gpu_disabled {
-        let extra = "--disable-gpu --disable-gpu-compositing --disable-gpu-sandbox";
-        let merged = match env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
-            Ok(existing) if !existing.trim().is_empty() => format!("{} {}", existing, extra),
-            _ => extra.to_string(),
-        };
-        env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", merged);
+        if profile.gpu_disabled {
+            let extra = "--disable-gpu --disable-gpu-compositing --disable-gpu-sandbox";
+            let merged = match env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+                Ok(existing) if !existing.trim().is_empty() => format!("{} {}", existing, extra),
+                _ => extra.to_string(),
+            };
+            env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", merged);
+        }
     }
 
     profile

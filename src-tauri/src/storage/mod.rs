@@ -104,13 +104,26 @@ pub struct VaultStatus {
     pub vault_path: String,
 }
 
-/// Risoluzione cartella dati roaming (`%APPDATA%\Connsole`, con fallback su `LOCALAPPDATA`/temp).
+/// Risoluzione cartella dati applicazione:
+/// - Windows: `%APPDATA%\Connsole` (fallback `LOCALAPPDATA`/temp)
+/// - macOS: `~/Library/Application Support/Connsole`
+/// - Linux: `$XDG_DATA_HOME/Connsole` o `~/.local/share/Connsole`
 pub fn resolve_appdata_dir() -> PathBuf {
-    env::var("APPDATA")
-        .or_else(|_| env::var("LOCALAPPDATA"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| env::temp_dir())
-        .join("Connsole")
+    #[cfg(windows)]
+    {
+        env::var("APPDATA")
+            .or_else(|_| env::var("LOCALAPPDATA"))
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| env::temp_dir())
+            .join("Connsole")
+    }
+    #[cfg(not(windows))]
+    {
+        dirs::data_dir()
+            .or_else(|| dirs::home_dir().map(|h| h.join(".config")))
+            .unwrap_or_else(env::temp_dir)
+            .join("Connsole")
+    }
 }
 
 /// Gestore SQLite locale con schema allineato a `src/types.ts` (cartelle gerarchiche,

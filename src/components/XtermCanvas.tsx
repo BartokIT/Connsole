@@ -16,6 +16,7 @@ import {
   ProxySettings,
   tauriBridge,
 } from '../lib/tauriBridge';
+import { IS_MACOS } from '../lib/platform';
 
 export interface XtermCanvasHandle {
   focus: () => void;
@@ -50,10 +51,12 @@ interface XtermCanvasProps {
 const CITRIX_FLUSH_INTERVAL_MS = 33; // ~30fps throttle for Citrix HDX / RDSH
 
 function resolveLocalShell(session: SessionProfile): LocalPtyRequest['shell'] {
+  if (session.protocol === 'zsh') return 'zsh';
+  if (session.protocol === 'fish') return 'fish';
   if (session.protocol === 'wsl') return 'wsl';
   if (session.protocol === 'bash') return 'bash';
   if (session.protocol === 'powershell') return 'powershell';
-  return 'cmd';
+  return IS_MACOS ? 'zsh' : 'cmd';
 }
 
 function parseOsc7Path(oscData: string): string | null {
@@ -323,10 +326,52 @@ export const XtermCanvas = React.forwardRef<XtermCanvasHandle, XtermCanvasProps>
         return true;
       });
 
-      // Reserve Ctrl+Shift+* for Connsole app shortcuts; handle Copy/Paste cleanly without double paste;
+      // Reserve app shortcuts (Cmd+Shift+* on macOS, Ctrl+Shift+* on Windows); handle Copy/Paste cleanly;
       // pass Ctrl+B, Tab, Esc, Alt+Arrows, F1-F12 (and Ctrl+C without selection) directly to PTY.
       term.attachCustomKeyEventHandler((ev: KeyboardEvent) => {
         const key = ev.key.toUpperCase();
+
+        if (IS_MACOS) {
+          // Copy: Cmd+C (when text is selected)
+          if (ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && key === 'C') {
+            if (term.hasSelection()) {
+              if (ev.type === 'keydown') {
+                const selection = term.getSelection();
+                if (selection) {
+                  ev.preventDefault();
+                  ev.stopPropagation();
+                  navigator.clipboard?.writeText(selection).catch(() => {});
+                  term.clearSelection();
+                }
+              }
+              return false;
+            }
+            return true;
+          }
+
+          // Paste: Cmd+V
+          if (ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey && key === 'V') {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (ev.type === 'keydown' && !ev.repeat) {
+              navigator.clipboard
+                ?.readText()
+                .then((text) => {
+                  if (text) {
+                    term.paste(text);
+                  }
+                })
+                .catch(() => {});
+            }
+            return false;
+          }
+
+          // Let Cmd+Shift+* bubble up to app shortcuts
+          if (ev.metaKey && ev.shiftKey && !ev.ctrlKey && !ev.altKey) {
+            return false;
+          }
+          return true;
+        }
 
         // Copy: Ctrl+Shift+C (always if selection) or Ctrl+C (only when text is selected; otherwise SIGINT)
         if (ev.ctrlKey && !ev.altKey && !ev.metaKey && key === 'C') {

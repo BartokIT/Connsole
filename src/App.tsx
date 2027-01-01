@@ -35,6 +35,14 @@ import { ResizableSplitPanes } from './components/ResizableSplitPanes';
 import { SessionsYamlModal } from './components/SessionsYamlModal';
 import { WindowControls, useCustomTitlebar } from './components/WindowControls';
 import { setAppThemeMode, useAppTheme } from './lib/appTheme';
+import {
+  IS_MACOS,
+  KEYCHAIN_LABEL,
+  OS_NAME,
+  SUPPORTS_CITRIX_FEATURES,
+  SUPPORTS_SYSTEM_PROXY,
+  SUPPORTS_WINDOWS_PROXY_AUTH,
+} from './lib/platform';
 import { ConnsoleLogo } from './components/ConnsoleLogo';
 import { SettingsModal, SettingsTab } from './components/SettingsModal';
 import { SidebarPanel } from './components/SidebarPanel';
@@ -116,9 +124,9 @@ const STORAGE_KEYS = {
 
 const CMD_INSTALLER_SESSION: SessionProfile = {
   id: '__connsole_cmd_installer__',
-  name: 'Prompt dei comandi (CMD)',
+  name: IS_MACOS ? 'Zsh (macOS)' : 'Prompt dei comandi (CMD)',
   folderId: null,
-  protocol: 'cmd',
+  protocol: IS_MACOS ? 'zsh' : 'cmd',
   host: 'localhost',
   port: 0,
   username: 'local',
@@ -182,9 +190,20 @@ function buildWelcomeLines(
       { id: makeId('ln'), text: "Digita 'help', 'Get-Process', 'Get-Service' oppure 'textual-demo'.", tone: 'info' },
     ];
   }
+  if (session.protocol === 'zsh' || session.protocol === 'fish') {
+    return [
+      { id: makeId('ln'), text: `${session.protocol.toUpperCase()} · PTY nativo (${OS_NAME})`, tone: 'accent' },
+      ...tunnelLine,
+      { id: makeId('ln'), text: `Ambiente: ${session.termType} · TrueColor 24-bit attivo`, tone: 'muted' },
+    ];
+  }
   if (session.protocol === 'bash') {
     return [
-      { id: makeId('ln'), text: 'Bash incorporata (Windows ConPTY)', tone: 'accent' },
+      {
+        id: makeId('ln'),
+        text: IS_MACOS ? 'Bash · PTY nativo (macOS)' : 'Bash incorporata (Windows ConPTY)',
+        tone: 'accent',
+      },
       ...tunnelLine,
       { id: makeId('ln'), text: "Digita 'help' per i comandi della demo.", tone: 'info' },
     ];
@@ -297,7 +316,10 @@ export default function App() {
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('sessions');
   const [sftpPath, setSftpPath] = useState('/home/deploy');
   const [sftpLocalDir, setSftpLocalDir] = useState<string>(() =>
-    loadStored<string>(STORAGE_KEYS.sftpLocalDir, 'C:\\Users\\Public\\Downloads')
+    loadStored<string>(
+      STORAGE_KEYS.sftpLocalDir,
+      IS_MACOS ? '~/Downloads' : 'C:\\Users\\Public\\Downloads'
+    )
   );
   const [transferJobs, setTransferJobs] = useState<TransferJob[]>([]);
 
@@ -330,10 +352,22 @@ export default function App() {
     setSettingsInitialTab(tab);
     setSettingsModalOpen(true);
   };
-  const [appSettings, setAppSettings] = useState<AppSettings>(() => ({
-    ...DEFAULT_APP_SETTINGS,
-    ...loadStored<Partial<AppSettings>>(STORAGE_KEYS.settings, {}),
-  }));
+  const [appSettings, setAppSettings] = useState<AppSettings>(() => {
+    const merged: AppSettings = {
+      ...DEFAULT_APP_SETTINGS,
+      ...loadStored<Partial<AppSettings>>(STORAGE_KEYS.settings, {}),
+    };
+    if (!SUPPORTS_SYSTEM_PROXY && merged.proxyMode === 'system') {
+      merged.proxyMode = 'none';
+    }
+    if (!SUPPORTS_WINDOWS_PROXY_AUTH && merged.proxyAuth === 'windows') {
+      merged.proxyAuth = 'none';
+    }
+    if (!SUPPORTS_CITRIX_FEATURES) {
+      merged.citrixMode = 'off';
+    }
+    return merged;
+  });
   const [customThemes, setCustomThemes] = useState<CustomTerminalTheme[]>(() =>
     loadStored<CustomTerminalTheme[]>(STORAGE_KEYS.customThemes, [])
   );
@@ -380,10 +414,11 @@ export default function App() {
     setAppThemeMode(appSettings.appTheme);
   }, [appSettings.appTheme]);
 
-  // Sessione Citrix/RDSH rilevata all'avvio; conta solo con l'impostazione "Automatica"
+  // Sessione Citrix/RDSH rilevata all'avvio; conta solo con l'impostazione "Automatica" (solo Windows)
   const [citrixDetected, setCitrixDetected] = useState(false);
   const citrixModeActive =
-    appSettings.citrixMode === 'auto' ? citrixDetected : appSettings.citrixMode === 'on';
+    SUPPORTS_CITRIX_FEATURES &&
+    (appSettings.citrixMode === 'auto' ? citrixDetected : appSettings.citrixMode === 'on');
   const envProfile = useMemo<EnvironmentProfile>(
     () => ({ ...storedEnvProfile, citrixRdshMode: citrixModeActive }),
     [storedEnvProfile, citrixModeActive]
@@ -1398,7 +1433,9 @@ export default function App() {
         outputLines: [
           {
             id: makeId('ln'),
-            text: `Installazione ${agent.name} (${agent.command}) — Prompt dei comandi (cmd.exe)`,
+            text: IS_MACOS
+              ? `Installazione ${agent.name} (${agent.command}) — Shell Zsh (macOS)`
+              : `Installazione ${agent.name} (${agent.command}) — Prompt dei comandi (cmd.exe)`,
             tone: 'accent',
           },
           {
@@ -1420,7 +1457,11 @@ export default function App() {
       setTabs((prev) => [...prev, newTab]);
       setActiveTabId(tabId);
       setTopView('prototype');
-      notify(`Avviata installazione di '${agent.name}' nel Prompt dei comandi (CMD).`);
+      notify(
+        IS_MACOS
+          ? `Avviata installazione di '${agent.name}' nel terminale Zsh.`
+          : `Avviata installazione di '${agent.name}' nel Prompt dei comandi (CMD).`
+      );
     },
     [notify]
   );
@@ -2269,7 +2310,7 @@ export default function App() {
           notify(
             `Credenziale per '${saved.name}' salvata in ${
               saved.authMethod === 'credential-manager'
-                ? 'Windows Credential Manager (DPAPI)'
+                ? KEYCHAIN_LABEL
                 : 'Portable Encrypted Vault'
             }.`
           );
@@ -2812,11 +2853,14 @@ export default function App() {
     return () => window.cancelAnimationFrame(raf);
   }, [activeTabId, tabs.length, envProfile.citrixRdshMode]);
 
-  // Scorciatoie applicative riservate esclusivamente a Ctrl+Shift+*
+  // Scorciatoie applicative riservate a Cmd+Shift+* (macOS) o Ctrl+Shift+* (Windows)
   // (lascia passare Ctrl+B, Tab, Esc, Alt+Frecce, F1–F12 al terminale/TUI)
   useEffect(() => {
     const handleAppShortcuts = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey) return;
+      const hasPrimaryMod = IS_MACOS
+        ? e.metaKey && !e.ctrlKey
+        : e.ctrlKey && !e.metaKey;
+      if (!hasPrimaryMod || !e.shiftKey || e.altKey) return;
       const key = e.key.toUpperCase();
       switch (key) {
         case 'B':
@@ -3398,23 +3442,25 @@ export default function App() {
                   </button>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => openSettings('citrix')}
-                  title="Apri le impostazioni della modalità Citrix"
-                  className={`hidden xl:inline-flex items-center gap-1.5 px-2 py-1 rounded text-[11px] font-mono cursor-pointer whitespace-nowrap transition-colors ${
-                    envProfile.citrixRdshMode
-                      ? 'bg-warning-soft text-warning border border-warning/45'
-                      : 'text-subtle hover:text-strong hover:bg-elevated border border-transparent'
-                  }`}
-                >
-                  <Monitor className="w-3.5 h-3.5" />
-                  <span>
-                    {envProfile.citrixRdshMode
-                      ? 'Citrix RDSH · 30fps'
-                      : 'Windows 11 · WebGL'}
-                  </span>
-                </button>
+                {SUPPORTS_CITRIX_FEATURES && (
+                  <button
+                    type="button"
+                    onClick={() => openSettings('citrix')}
+                    title="Apri le impostazioni della modalità Citrix"
+                    className={`hidden xl:inline-flex items-center gap-1.5 px-2 py-1 rounded text-[11px] font-mono cursor-pointer whitespace-nowrap transition-colors ${
+                      envProfile.citrixRdshMode
+                        ? 'bg-warning-soft text-warning border border-warning/45'
+                        : 'text-subtle hover:text-strong hover:bg-elevated border border-transparent'
+                    }`}
+                  >
+                    <Monitor className="w-3.5 h-3.5" />
+                    <span>
+                      {envProfile.citrixRdshMode
+                        ? 'Citrix RDSH · 30fps'
+                        : 'Windows 11 · WebGL'}
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => openSettings()}
@@ -4291,18 +4337,20 @@ export default function App() {
                   </div>
 
                   <div className="border-t border-hairline p-1 space-y-0.5">
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setNewTabMenu(null);
-                        handleOpenCitrixTab();
-                      }}
-                      className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left text-info hover:bg-selected font-medium cursor-pointer"
-                    >
-                      <Monitor className="w-3.5 h-3.5 shrink-0" />
-                      <span>Apri sessione Citrix (.ica)...</span>
-                    </button>
+                    {SUPPORTS_CITRIX_FEATURES && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setNewTabMenu(null);
+                          handleOpenCitrixTab();
+                        }}
+                        className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded text-left text-info hover:bg-selected font-medium cursor-pointer"
+                      >
+                        <Monitor className="w-3.5 h-3.5 shrink-0" />
+                        <span>Apri sessione Citrix (.ica)...</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       role="menuitem"
@@ -4322,7 +4370,7 @@ export default function App() {
               ) : (
                 <div className="max-h-72 overflow-y-auto py-1">
                   <div className="px-3 py-1.5 text-[10.5px] text-subtle border-b border-hairline">
-                    Esecuzione locale sull&apos;host Windows · Bridge MCP:{' '}
+                    Esecuzione locale sull&apos;host {OS_NAME} · Bridge MCP:{' '}
                     <span className={localMcp.enabled ? 'text-success' : 'text-subtle'}>
                       {localMcp.enabled ? 'attivo' : 'spento'}
                     </span>

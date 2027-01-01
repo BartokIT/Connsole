@@ -1,4 +1,5 @@
 import { currentAppTheme } from '../lib/appTheme';
+import { IS_MACOS } from '../lib/platform';
 import type { ITheme } from '@xterm/xterm';
 import {
   AppSettings,
@@ -30,41 +31,67 @@ export interface TerminalFontOption {
 }
 
 export const TERMINAL_FONT_PRESETS: TerminalFontOption[] = [
+  ...(IS_MACOS
+    ? [
+        {
+          id: 'sf-mono',
+          label: 'SF Mono (macOS)',
+          cssFamily: '"SF Mono", Menlo, Monaco, monospace',
+        },
+        {
+          id: 'menlo',
+          label: 'Menlo',
+          cssFamily: 'Menlo, Monaco, "Courier New", monospace',
+        },
+      ]
+    : []),
   {
     id: 'jetbrains',
     label: 'JetBrains Mono',
-    cssFamily: '"JetBrains Mono", "Cascadia Mono", Consolas, monospace',
+    cssFamily: IS_MACOS
+      ? '"JetBrains Mono", "SF Mono", Menlo, monospace'
+      : '"JetBrains Mono", "Cascadia Mono", Consolas, monospace',
   },
-  {
-    id: 'cascadia',
-    label: 'Cascadia Mono (Windows 11)',
-    cssFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
-  },
-  {
-    id: 'consolas',
-    label: 'Consolas',
-    cssFamily: 'Consolas, "Courier New", monospace',
-  },
+  ...(!IS_MACOS
+    ? [
+        {
+          id: 'cascadia',
+          label: 'Cascadia Mono (Windows 11)',
+          cssFamily: '"Cascadia Mono", "Cascadia Code", Consolas, monospace',
+        },
+        {
+          id: 'consolas',
+          label: 'Consolas',
+          cssFamily: 'Consolas, "Courier New", monospace',
+        },
+      ]
+    : []),
   {
     id: 'firacode',
     label: 'Fira Code',
-    cssFamily: '"Fira Code", "Cascadia Mono", Consolas, monospace',
+    cssFamily: IS_MACOS
+      ? '"Fira Code", "SF Mono", Menlo, monospace'
+      : '"Fira Code", "Cascadia Mono", Consolas, monospace',
   },
   {
     id: 'hack',
     label: 'Hack',
-    cssFamily: 'Hack, Consolas, monospace',
+    cssFamily: IS_MACOS ? 'Hack, Menlo, monospace' : 'Hack, Consolas, monospace',
   },
   {
     id: 'ubuntu',
     label: 'Ubuntu Mono',
-    cssFamily: '"Ubuntu Mono", Consolas, monospace',
+    cssFamily: IS_MACOS ? '"Ubuntu Mono", Menlo, monospace' : '"Ubuntu Mono", Consolas, monospace',
   },
-  {
-    id: 'lucida',
-    label: 'Lucida Console',
-    cssFamily: '"Lucida Console", Consolas, monospace',
-  },
+  ...(!IS_MACOS
+    ? [
+        {
+          id: 'lucida',
+          label: 'Lucida Console',
+          cssFamily: '"Lucida Console", Consolas, monospace',
+        },
+      ]
+    : []),
   {
     id: 'courier',
     label: 'Courier New',
@@ -74,12 +101,12 @@ export const TERMINAL_FONT_PRESETS: TerminalFontOption[] = [
 
 export const DEFAULT_APP_SETTINGS: AppSettings = {
   appTheme: 'auto',
-  citrixMode: 'auto',
-  proxyMode: 'system',
+  citrixMode: IS_MACOS ? 'off' : 'auto',
+  proxyMode: IS_MACOS ? 'none' : 'system',
   manualHttpProxy: '',
   manualHttpsProxy: '',
   manualNoProxy: 'localhost,127.0.0.1',
-  proxyAuth: 'windows',
+  proxyAuth: IS_MACOS ? 'none' : 'windows',
   proxyUsername: '',
   terminalFontFamily: TERMINAL_FONT_PRESETS[0].cssFamily,
   terminalFontSize: 13,

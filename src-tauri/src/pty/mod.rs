@@ -1,3 +1,4 @@
+#[cfg(windows)]
 mod bash;
 
 use crate::mcp::TerminalBufferRegistry;
@@ -14,7 +15,8 @@ use uuid::Uuid;
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LocalPtyRequest {
-    /// "powershell" | "wsl" | "bash" | "cmd"
+    /// Windows: "powershell" | "wsl" | "bash" | "cmd"
+    /// macOS/Unix: "zsh" | "bash" | "fish" | "sh" (o fallback su $SHELL)
     pub shell: String,
     pub cwd: Option<String>,
     pub cols: u16,
@@ -73,12 +75,21 @@ impl PtyManager {
 
         let pair = pty_system
             .openpty(size)
-            .context("Impossibile aprire un'istanza ConPTY locale")?;
+            .context("Impossibile aprire un'istanza PTY locale")?;
 
-        // La bash incorporata risolve da sé il percorso iniziale (accetta anche /c/...)
-        if let Some(ref cwd) = req.cwd.as_ref().filter(|_| req.shell != "bash") {
-            if !cwd.trim().is_empty() && !cwd.starts_with('/') {
-                cmd.cwd(cwd);
+        #[cfg(windows)]
+        {
+            // La bash incorporata risolve da sé il percorso iniziale (accetta anche /c/...)
+            if let Some(ref cwd) = req.cwd.as_ref().filter(|_| req.shell != "bash") {
+                if !cwd.trim().is_empty() && !cwd.starts_with('/') {
+                    cmd.cwd(cwd);
+                }
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            if let Some(dir) = resolve_unix_cwd(req.cwd.as_deref()) {
+                cmd.cwd(dir);
             }
         }
         cmd.env("TERM", "xterm-256color");
@@ -116,10 +127,16 @@ impl PtyManager {
             .map_err(|_| anyhow!("Lock PtyManager corrotto"))?
             .insert(pty_id.clone(), entry);
 
+        let backend_label = if cfg!(windows) {
+            format!("conpty:{}", req.shell)
+        } else {
+            format!("pty:{}", req.shell)
+        };
+
         self.buffers.register(
             pty_id.clone(),
             req.shell.clone(),
-            format!("conpty:{}", req.shell),
+            backend_label.clone(),
             req.cwd.clone().unwrap_or_default(),
         );
 
@@ -149,7 +166,7 @@ impl PtyManager {
 
         Ok(PtyOpenResponse {
             pty_id,
-            backend: format!("conpty:{}", req.shell),
+            backend: backend_label,
         })
     }
 
@@ -217,6 +234,7 @@ impl PtyManager {
     }
 }
 
+#[cfg(windows)]
 fn build_shell_command(req: &LocalPtyRequest) -> Result<CommandBuilder> {
     let cmd = match req.shell.to_lowercase().as_str() {
         "wsl" => {
@@ -270,6 +288,72 @@ fn build_shell_command(req: &LocalPtyRequest) -> Result<CommandBuilder> {
             cmd
         }
     };
+    Ok(cmd)
+}
+
+#[cfg(not(windows))]
+fn resolve_unix_cwd(cwd: Option<&str>) -> Option<std::path::PathBuf> {
+    let raw = cwd.map(str::trim).filter(|s| !s.is_empty());
+    let candidate = match raw {
+        Some("~") => dirs::home_dir(),
+        Some(path) => {
+            if let Some(rest) = path.strip_prefix("~/") {
+                dirs::home_dir().map(|h| h.join(rest))
+            } else {
+                Some(std::path::PathBuf::from(path))
+            }
+        }
+        None => dirs::home_dir(),
+    };
+    candidate.filter(|p| p.is_dir()).or_else(dirs::home_dir)
+}
+
+#[cfg(not(windows))]
+fn resolve_unix_shell_binary(candidates: &[&str]) -> Option<String> {
+    for candidate in candidates {
+        let p = std::path::Path::new(candidate);
+        if p.is_absolute() {
+            if p.is_file() {
+                return Some((*candidate).to_string());
+            }
+        } else if command_exists_in_path(candidate) {
+            return Some((*candidate).to_string());
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
+fn build_shell_command(req: &LocalPtyRequest) -> Result<CommandBuilder> {
+    let default_shell = std::env::var("SHELL")
+        .ok()
+        .filter(|s| !s.trim().is_empty() && std::path::Path::new(s).is_file())
+        .unwrap_or_else(|| "/bin/zsh".to_string());
+
+    let (exe, login_flag) = match req.shell.to_lowercase().as_str() {
+        "zsh" => (
+            resolve_unix_shell_binary(&["/bin/zsh", "/opt/homebrew/bin/zsh", "/usr/local/bin/zsh", "zsh"])
+                .unwrap_or(default_shell),
+            true,
+        ),
+        "bash" => (
+            resolve_unix_shell_binary(&["/opt/homebrew/bin/bash", "/usr/local/bin/bash", "/bin/bash", "bash"])
+                .unwrap_or(default_shell),
+            true,
+        ),
+        "fish" => (
+            resolve_unix_shell_binary(&["/opt/homebrew/bin/fish", "/usr/local/bin/fish", "fish"])
+                .ok_or_else(|| anyhow!("Shell 'fish' non trovata su questo sistema"))?,
+            true,
+        ),
+        "sh" => ("/bin/sh".to_string(), false),
+        _ => (default_shell, true),
+    };
+
+    let mut cmd = CommandBuilder::new(exe);
+    if login_flag {
+        cmd.arg("-l");
+    }
     Ok(cmd)
 }
 

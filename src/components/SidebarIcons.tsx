@@ -71,7 +71,7 @@ export const ProtocolHostGlyph: React.FC<{ protocol: ProtocolType; className?: s
     );
   }
 
-  if (protocol === 'wsl') {
+  if (protocol === 'wsl' || protocol === 'zsh' || protocol === 'fish') {
     return (
       <svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
         <rect x="1.75" y="2.25" width="12.5" height="11.5" rx="1.8" fill="#10B981" fillOpacity="0.2" stroke="#34D399" strokeWidth="1.1" />

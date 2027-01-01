@@ -1,21 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { isTauriRuntime } from '../lib/tauriBridge';
+import { IS_MACOS } from '../lib/platform';
 
 /**
- * Vero quando la finestra non ha la barra di Windows. Nelle sessioni
- * Citrix/RDSH il backend la mantiene e i pulsanti dell'app non servono.
+ * Vero quando la finestra non ha la barra nativa (solo Windows locale).
+ * Su macOS e nelle sessioni Citrix/RDSH la finestra mantiene le decorazioni native.
  */
 export function useCustomTitlebar(): boolean {
   const [custom, setCustom] = useState(false);
   useEffect(() => {
-    if (!isTauriRuntime()) return;
+    if (IS_MACOS || !isTauriRuntime()) return;
     getCurrentWindow()
       .isDecorated()
       .then((decorated) => setCustom(!decorated))
       .catch(() => {});
   }, []);
-  return custom;
+  return IS_MACOS ? false : custom;
 }
 
 const BUTTON =

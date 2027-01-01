@@ -692,7 +692,13 @@ fn get_default_downloads_dir() -> String {
     dirs::download_dir()
         .or_else(dirs::home_dir)
         .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|| r"C:\Users\Public\Downloads".to_string())
+        .unwrap_or_else(|| {
+            if cfg!(windows) {
+                r"C:\Users\Public\Downloads".to_string()
+            } else {
+                "/tmp".to_string()
+            }
+        })
 }
 
 #[tauri::command]
@@ -938,7 +944,99 @@ fn open_local_folder_dialog(
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn run_macos_file_dialog(
+    prompt: &str,
+    initial_dir: Option<&std::path::Path>,
+    choose_folder: bool,
+    show_invisibles: bool,
+) -> Result<Option<String>, String> {
+    fn escape_applescript(s: &str) -> String {
+        s.replace('\\', "\\\\").replace('"', "\\\"")
+    }
+
+    let kind = if choose_folder {
+        "choose folder"
+    } else {
+        "choose file"
+    };
+    let mut script = format!(
+        "POSIX path of ({} with prompt \"{}\"",
+        kind,
+        escape_applescript(prompt)
+    );
+    if let Some(dir) = initial_dir.filter(|p| p.is_dir()) {
+        script.push_str(&format!(
+            " default location POSIX file \"{}\"",
+            escape_applescript(&dir.to_string_lossy())
+        ));
+    }
+    if show_invisibles {
+        script.push_str(" invisibles true");
+    }
+    script.push(')');
+
+    let output = std::process::Command::new("osascript")
+        .arg("-e")
+        .arg(&script)
+        .output()
+        .map_err(|e| format!("Impossibile aprire la finestra di dialogo macOS: {}", e))?;
+
+    if !output.status.success() {
+        return Ok(None);
+    }
+
+    let chosen = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if chosen.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(chosen))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn open_local_file_dialog(
+    _owner_hwnd: isize,
+    initial_dir: Option<String>,
+) -> Result<Option<String>, String> {
+    let resolved_dir = initial_dir
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_dir())
+        .or_else(dirs::download_dir)
+        .or_else(dirs::home_dir);
+    run_macos_file_dialog(
+        "Seleziona file da caricare via SFTP",
+        resolved_dir.as_deref(),
+        false,
+        false,
+    )
+}
+
+#[cfg(target_os = "macos")]
+fn open_local_folder_dialog(
+    _owner_hwnd: isize,
+    initial_dir: Option<String>,
+) -> Result<Option<String>, String> {
+    let resolved_dir = initial_dir
+        .as_deref()
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_dir())
+        .or_else(dirs::download_dir)
+        .or_else(dirs::home_dir);
+    run_macos_file_dialog(
+        "Seleziona cartella locale SFTP (Download / Upload)",
+        resolved_dir.as_deref(),
+        true,
+        false,
+    )
+}
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
 fn open_local_file_dialog(
     _owner_hwnd: isize,
     _initial_dir: Option<String>,
@@ -946,7 +1044,7 @@ fn open_local_file_dialog(
     Ok(None)
 }
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(target_os = "macos")))]
 fn open_local_folder_dialog(
     _owner_hwnd: isize,
     _initial_dir: Option<String>,
@@ -1048,7 +1146,42 @@ fn open_ssh_key_file_dialog(
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn open_ssh_key_file_dialog(
+    _owner_hwnd: isize,
+    initial_path: Option<String>,
+) -> Result<Option<String>, String> {
+    let initial_dir = initial_path
+        .as_deref()
+        .map(|raw| raw.trim())
+        .filter(|s| !s.is_empty())
+        .map(|raw| {
+            if let Some(rest) = raw.strip_prefix("~/") {
+                if let Some(home) = dirs::home_dir() {
+                    return home.join(rest);
+                }
+            }
+            std::path::PathBuf::from(raw)
+        })
+        .and_then(|p| {
+            if p.is_dir() {
+                Some(p)
+            } else {
+                p.parent().filter(|parent| parent.is_dir()).map(std::path::PathBuf::from)
+            }
+        })
+        .or_else(|| dirs::home_dir().map(|h| h.join(".ssh")).filter(|p| p.is_dir()))
+        .or_else(dirs::home_dir);
+
+    run_macos_file_dialog(
+        "Seleziona chiave privata SSH",
+        initial_dir.as_deref(),
+        false,
+        true,
+    )
+}
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
 fn open_ssh_key_file_dialog(
     _owner_hwnd: isize,
     _initial_path: Option<String>,

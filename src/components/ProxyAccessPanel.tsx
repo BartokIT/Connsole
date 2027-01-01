@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AppSettings, ProxyAuthMode } from '../types';
 import { isTauriRuntime, ProxyStatus, ProxyTestResult, tauriBridge } from '../lib/tauriBridge';
+import { IS_MACOS, KEYCHAIN_LABEL, SUPPORTS_WINDOWS_PROXY_AUTH } from '../lib/platform';
 
 interface ProxyAccessPanelProps {
   settings: AppSettings;
@@ -10,8 +11,16 @@ interface ProxyAccessPanelProps {
 }
 
 const AUTH_OPTIONS: [ProxyAuthMode, string, string][] = [
-  ['windows', 'Accesso Windows', 'Negotiate (Kerberos) o NTLM, senza password'],
-  ['credentials', 'Utente e password', 'Negotiate, NTLM o Basic'],
+  ...(SUPPORTS_WINDOWS_PROXY_AUTH
+    ? ([
+        ['windows', 'Accesso Windows', 'Negotiate (Kerberos) o NTLM, senza password'],
+      ] as [ProxyAuthMode, string, string][])
+    : []),
+  [
+    'credentials',
+    'Utente e password',
+    SUPPORTS_WINDOWS_PROXY_AUTH ? 'Negotiate, NTLM o Basic' : 'Autenticazione Basic',
+  ],
   ['none', 'Nessuna', 'Il proxy non chiede l’accesso'],
 ];
 
@@ -85,7 +94,11 @@ export const ProxyAccessPanel: React.FC<ProxyAccessPanelProps> = ({
         </p>
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
+      <div
+        className={`grid gap-2 ${
+          SUPPORTS_WINDOWS_PROXY_AUTH ? 'grid-cols-3' : 'grid-cols-2'
+        }`}
+      >
         {AUTH_OPTIONS.map(([mode, title, desc]) => (
           <button
             key={mode}
@@ -113,7 +126,7 @@ export const ProxyAccessPanel: React.FC<ProxyAccessPanelProps> = ({
                 type="text"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="DOMINIO\utente"
+                placeholder={IS_MACOS ? 'utente' : 'DOMINIO\\utente'}
                 autoComplete="off"
                 className={INPUT_CLASS}
               />
@@ -144,7 +157,7 @@ export const ProxyAccessPanel: React.FC<ProxyAccessPanelProps> = ({
               </button>
             )}
             <span className="text-[11px] text-subtle">
-              La password è conservata in Gestione credenziali di Windows.
+              La password è conservata in {KEYCHAIN_LABEL}.
             </span>
           </div>
         </form>

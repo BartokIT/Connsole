@@ -9,6 +9,7 @@ import { ProxyAuthMode, ProxyMode } from '../types';
  */
 
 export interface RuntimeProfile {
+  platform?: string;
   isRemoteSession: boolean;
   isCitrixIca: boolean;
   sessionName: string;
@@ -73,7 +74,7 @@ export interface ProxyTestResult {
 }
 
 export interface LocalPtyRequest {
-  shell: 'powershell' | 'wsl' | 'bash' | 'cmd';
+  shell: 'powershell' | 'wsl' | 'bash' | 'cmd' | 'zsh' | 'fish';
   cwd?: string;
   cols: number;
   rows: number;

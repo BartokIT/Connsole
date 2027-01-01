@@ -24,6 +24,12 @@ import {
   ProxyStatus,
   tauriBridge,
 } from '../lib/tauriBridge';
+import {
+  IS_MACOS,
+  OS_NAME,
+  SUPPORTS_CITRIX_FEATURES,
+  SUPPORTS_SYSTEM_PROXY,
+} from '../lib/platform';
 import { ProxyAccessPanel } from './ProxyAccessPanel';
 
 interface SettingsModalProps {
@@ -100,11 +106,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, []);
 
   useEffect(() => {
-    if (open) setActiveTab(initialTab);
+    if (open) {
+      setActiveTab(
+        initialTab === 'citrix' && !SUPPORTS_CITRIX_FEATURES ? 'proxy' : initialTab
+      );
+    }
   }, [open, initialTab]);
 
   useEffect(() => {
-    if (open && activeTab === 'citrix' && !citrixInfo) {
+    if (open && SUPPORTS_CITRIX_FEATURES && activeTab === 'citrix' && !citrixInfo) {
       refreshCitrixInfo();
     }
   }, [open, activeTab, citrixInfo, refreshCitrixInfo]);
@@ -191,7 +201,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               ['proxy', 'Proxy & Rete', Globe],
               ['font', 'Font & Terminale', Type],
               ['themes', 'Aspetto', Palette],
-              ['citrix', 'Citrix', Monitor],
+              ...(SUPPORTS_CITRIX_FEATURES ? ([['citrix', 'Citrix', Monitor]] as const) : []),
             ] as const
           ).map(([id, label, Icon]) => (
             <button
@@ -224,16 +234,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Propaga automaticamente <span className="font-mono">HTTP_PROXY</span>,{' '}
                       <span className="font-mono">HTTPS_PROXY</span>,{' '}
                       <span className="font-mono">NO_PROXY</span> e le variabili{' '}
-                      <span className="font-mono">npm</span> a <span className="font-mono">curl.exe</span>,{' '}
+                      <span className="font-mono">npm</span> a{' '}
+                      <span className="font-mono">{IS_MACOS ? 'curl' : 'curl.exe'}</span>,{' '}
                       <span className="font-mono">npm</span> e shell locali.
                     </p>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 pt-1">
+                <div
+                  className={`grid gap-2 pt-1 ${
+                    SUPPORTS_SYSTEM_PROXY ? 'grid-cols-3' : 'grid-cols-2'
+                  }`}
+                >
                   {(
                     [
-                      ['system', 'Proxy di sistema Windows', 'Indirizzo o script (PAC) di Windows'],
+                      ...(SUPPORTS_SYSTEM_PROXY
+                        ? ([
+                            [
+                              'system',
+                              'Proxy di sistema Windows',
+                              'Indirizzo o script (PAC) di Windows',
+                            ],
+                          ] as [ProxyMode, string, string][])
+                        : []),
                       ['manual', 'Proxy manuale', 'Specifica URL personalizzato'],
                       ['none', 'Nessun proxy', 'Connessione diretta'],
                     ] as [ProxyMode, string, string][]
@@ -255,7 +278,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              {settings.proxyMode === 'system' && (
+              {SUPPORTS_SYSTEM_PROXY && settings.proxyMode === 'system' && (
                 <div className="p-3.5 bg-surface border border-hairline rounded space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="font-medium text-soft">
@@ -409,7 +432,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="flex items-end gap-2">
                   <label className="flex-1 space-y-1.5">
                     <span className="text-muted font-medium">
-                      Oppure inserisci un font installato su Windows
+                      Oppure inserisci un font installato su {OS_NAME}
                     </span>
                     <input
                       type="text"
@@ -477,7 +500,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div role="radiogroup" aria-label="Tema dell'app" className="grid grid-cols-3 gap-2">
                   {(
                     [
-                      ['auto', 'Automatico', 'Come il tema di Windows'],
+                      ['auto', 'Automatico', `Come il tema di ${OS_NAME}`],
                       ['light', 'Chiaro', 'Sempre chiaro'],
                       ['dark', 'Scuro', 'Sempre scuro'],
                     ] as [AppThemeMode, string, string][]
@@ -697,7 +720,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           )}
 
-          {activeTab === 'citrix' && (
+          {SUPPORTS_CITRIX_FEATURES && activeTab === 'citrix' && (
             <div className="space-y-4">
               <div className="p-3.5 bg-surface border border-hairline rounded space-y-2.5">
                 <div>

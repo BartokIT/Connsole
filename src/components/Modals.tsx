@@ -2,6 +2,13 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { FolderOpen, Save, X } from 'lucide-react';
 import { isTauriRuntime, tauriBridge } from '../lib/tauriBridge';
 import {
+  IS_MACOS,
+  KEYCHAIN_LABEL,
+  KEYCHAIN_SHORT_LABEL,
+  OS_NAME,
+  SSH_AGENT_LABEL,
+} from '../lib/platform';
+import {
   AuthMethod,
   CustomTerminalTheme,
   ProtocolType,
@@ -224,10 +231,25 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                 className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong"
               >
                 <option value="ssh">SSHv2 (russh)</option>
-                <option value="powershell">PowerShell (ConPTY)</option>
-                <option value="cmd">Prompt dei comandi (CMD)</option>
-                <option value="wsl">WSL2 Linux (ConPTY)</option>
-                <option value="bash">Bash (incorporata)</option>
+                {IS_MACOS ? (
+                  <>
+                    <option value="zsh">Zsh (macOS)</option>
+                    <option value="bash">Bash (macOS)</option>
+                    <option value="fish">Fish (macOS)</option>
+                    {protocol === 'powershell' && <option value="powershell">PowerShell (solo Windows)</option>}
+                    {protocol === 'cmd' && <option value="cmd">CMD (solo Windows)</option>}
+                    {protocol === 'wsl' && <option value="wsl">WSL2 (solo Windows)</option>}
+                  </>
+                ) : (
+                  <>
+                    <option value="powershell">PowerShell (ConPTY)</option>
+                    <option value="cmd">Prompt dei comandi (CMD)</option>
+                    <option value="wsl">WSL2 Linux (ConPTY)</option>
+                    <option value="bash">Bash (incorporata)</option>
+                    {protocol === 'zsh' && <option value="zsh">Zsh (solo macOS)</option>}
+                    {protocol === 'fish' && <option value="fish">Fish (solo macOS)</option>}
+                  </>
+                )}
               </select>
             </label>
 
@@ -275,9 +297,11 @@ export const SessionModal: React.FC<SessionModalProps> = ({
               >
                 <option value="password-prompt">Senza password salvata (chiedi al terminale)</option>
                 <option value="ssh-key">Chiave privata Ed25519 / RSA</option>
-                <option value="credential-manager">Windows Credential Manager (DPAPI)</option>
-                <option value="portable-vault">Vault Portabile Cifrato (Citrix/FSLogix)</option>
-                <option value="agent">OpenSSH Agent / Pageant</option>
+                <option value="credential-manager">{KEYCHAIN_LABEL}</option>
+                <option value="portable-vault">
+                  {IS_MACOS ? 'Vault Portabile Cifrato' : 'Vault Portabile Cifrato (Citrix/FSLogix)'}
+                </option>
+                <option value="agent">{SSH_AGENT_LABEL}</option>
               </select>
             </label>
           </div>
@@ -334,7 +358,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
               (authMethod === 'credential-manager' || authMethod === 'portable-vault') && (
                 <label className="space-y-1.5">
                   <span className="text-muted font-medium">
-                    Password ({authMethod === 'credential-manager' ? 'Windows DPAPI' : 'Portable Vault'})
+                    Password ({authMethod === 'credential-manager' ? KEYCHAIN_SHORT_LABEL : 'Portable Vault'})
                   </span>
                   <input
                     type="password"
@@ -346,7 +370,7 @@ export const SessionModal: React.FC<SessionModalProps> = ({
                         ? 'Lascia vuoto per mantenere salvata'
                         : authMethod === 'portable-vault'
                           ? 'Al salvataggio chiede la master password'
-                          : 'Salvata cifrata in Windows (mai in SQLite/YAML)'
+                          : `Salvata cifrata in ${OS_NAME} (mai in SQLite/YAML)`
                     }
                     className="w-full px-3 py-2 bg-canvas border border-hairline rounded text-strong placeholder-faint"
                   />

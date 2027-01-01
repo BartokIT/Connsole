@@ -1,7 +1,7 @@
 [package]
 name = "connsole"
 version = "0.4.0"
-description = "Connsole — Client terminale Windows 11 all-in-one (ConPTY, SSHv2, SFTP, Tunnel, Citrix RDSH)"
+description = "Connsole — Client terminale cross-platform (Windows & macOS: PTY, SSHv2, SFTP, Tunnel)"
 authors = ["Connsole Team"]
 license = "MIT"
 edition = "2021"
@@ -26,12 +26,8 @@ anyhow = "1"
 thiserror = "2"
 uuid = { version = "1", features = ["v4"] }
 
-# Local ConPTY (PowerShell 7, WSL2, CMD)
+# Local PTY (Windows ConPTY: PowerShell 7, WSL2, CMD, Bash; macOS: zsh, bash, fish)
 portable-pty = "0.8"
-
-# Estrazione della bash incorporata (.tar.xz)
-tar = { version = "0.4", default-features = false }
-liblzma = { version = "0.4", features = ["static"] }
 
 # Native SSHv2 & Multiplexed SFTP
 # `ring` al posto di aws-lc-rs, che non si compila in cross per Windows
@@ -42,8 +38,8 @@ dirs = "5"
 # Local Persistence (SQLite with Citrix UPM/FSLogix-safe journal mode)
 rusqlite = { version = "0.44", features = ["bundled"] }
 
-# Credentials: Windows Credential Manager (DPAPI) + Portable Encrypted Vault
-keyring = { version = "3", features = ["windows-native"] }
+# Credentials: OS Keychain (Windows DPAPI / macOS Keychain) + Portable Encrypted Vault
+keyring = "3"
 argon2 = "0.5"
 aes-gcm = "0.10"
 zeroize = { version = "1", features = ["derive"] }
@@ -53,7 +49,14 @@ base64 = "0.23"
 hmac = "0.12"
 sha1 = "0.10"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
 [target.'cfg(windows)'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+# Estrazione della bash MSYS2 incorporata (.tar.xz)
+tar = { version = "0.4", default-features = false }
+liblzma = { version = "0.4", features = ["static"] }
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_Graphics_Gdi",

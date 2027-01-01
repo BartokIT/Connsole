@@ -414,7 +414,42 @@ fn build_agent_command(
             .unwrap_or_else(|| fallback_cmd.into()),
     );
     c.args(args);
+    #[cfg(target_os = "macos")]
+    if let Some(augmented_path) = build_augmented_macos_path() {
+        c.env("PATH", augmented_path);
+    }
     c
+}
+
+#[cfg(target_os = "macos")]
+fn macos_extra_bin_dirs() -> Vec<PathBuf> {
+    let mut dirs = vec![
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/opt/homebrew/sbin"),
+        PathBuf::from("/usr/local/bin"),
+    ];
+    if let Some(home) = dirs::home_dir() {
+        dirs.push(home.join(".local").join("bin"));
+        dirs.push(home.join(".cargo").join("bin"));
+        dirs.push(home.join(".bun").join("bin"));
+        dirs.push(home.join(".npm-global").join("bin"));
+        dirs.push(home.join(".volta").join("bin"));
+        dirs.push(home.join(".asdf").join("shims"));
+    }
+    dirs
+}
+
+#[cfg(target_os = "macos")]
+fn build_augmented_macos_path() -> Option<std::ffi::OsString> {
+    let mut dirs = macos_extra_bin_dirs();
+    if let Some(existing) = env::var_os("PATH") {
+        for p in env::split_paths(&existing) {
+            if !dirs.contains(&p) {
+                dirs.push(p);
+            }
+        }
+    }
+    env::join_paths(dirs).ok()
 }
 
 #[cfg(windows)]
@@ -444,6 +479,16 @@ fn resolve_host_binary(bin: &str) -> Option<PathBuf> {
     let mut search_dirs: Vec<PathBuf> = env::var_os("PATH")
         .map(|p| env::split_paths(&p).collect())
         .unwrap_or_default();
+
+    // Aggiunge percorsi standard di installazione macOS (le app GUI avviate dal Finder hanno un PATH minimo)
+    #[cfg(target_os = "macos")]
+    {
+        for dir in macos_extra_bin_dirs() {
+            if !search_dirs.contains(&dir) {
+                search_dirs.push(dir);
+            }
+        }
+    }
 
     // Aggiunge percorsi standard di installazione Windows (anche prima del riavvio sessione)
     #[cfg(windows)]

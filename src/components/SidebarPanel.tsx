@@ -250,11 +250,15 @@ export const SidebarPanel: React.FC<SidebarPanelProps> = ({
         ? sess.host
         : sess.protocol === 'wsl'
           ? 'WSL2'
-          : sess.protocol === 'bash'
-            ? 'Bash'
-            : sess.protocol === 'cmd'
-              ? 'CMD'
-              : 'ConPTY';
+          : sess.protocol === 'zsh'
+            ? 'Zsh'
+            : sess.protocol === 'fish'
+              ? 'Fish'
+              : sess.protocol === 'bash'
+                ? 'Bash'
+                : sess.protocol === 'cmd'
+                  ? 'CMD'
+                  : 'ConPTY';
 
     const rowTooltip = `${sess.name} · ${sess.protocol.toUpperCase()} ${
       sess.username ? `${sess.username}@` : ''

@@ -6,6 +6,7 @@ import {
   SshTunnel,
   VirtualFileNode,
 } from '../types';
+import { IS_MACOS } from '../lib/platform';
 
 export const INITIAL_FOLDERS: SessionFolder[] = [
   {
@@ -27,7 +28,7 @@ export const INITIAL_FOLDERS: SessionFolder[] = [
   { id: 'fld-stg-k8s', name: 'Kubernetes', parentId: 'fld-stg' },
   {
     id: 'fld-local',
-    name: 'Shell Locali Windows',
+    name: IS_MACOS ? 'Shell Locali macOS' : 'Shell Locali Windows',
     parentId: null,
     colorScheme: 'windows-dark',
   },
@@ -77,34 +78,67 @@ export const INITIAL_SESSIONS: SessionProfile[] = [
     trueColor: true,
     osc52Clipboard: true,
   },
-  {
-    id: 'sess-local-pwsh',
-    name: 'PowerShell 7 (ConPTY)',
-    folderId: 'fld-local',
-    protocol: 'powershell',
-    host: 'localhost',
-    port: 0,
-    username: 'claudio',
-    authMethod: 'credential-manager',
-    defaultPath: 'C:\\Users\\claudio\\Projects',
-    termType: 'xterm-256color',
-    trueColor: true,
-    osc52Clipboard: true,
-  },
-  {
-    id: 'sess-local-wsl',
-    name: 'Ubuntu 24.04 (WSL2)',
-    folderId: 'fld-local',
-    protocol: 'wsl',
-    host: 'wsl.localhost',
-    port: 0,
-    username: 'claudio',
-    authMethod: 'agent',
-    defaultPath: '/home/claudio/connsole',
-    termType: 'xterm-256color',
-    trueColor: true,
-    osc52Clipboard: true,
-  },
+  ...(IS_MACOS
+    ? ([
+        {
+          id: 'sess-local-zsh',
+          name: 'Zsh (macOS)',
+          folderId: 'fld-local',
+          protocol: 'zsh',
+          host: 'localhost',
+          port: 0,
+          username: 'local',
+          authMethod: 'agent',
+          defaultPath: '~',
+          termType: 'xterm-256color',
+          trueColor: true,
+          osc52Clipboard: true,
+        },
+        {
+          id: 'sess-local-bash',
+          name: 'Bash (macOS)',
+          folderId: 'fld-local',
+          protocol: 'bash',
+          host: 'localhost',
+          port: 0,
+          username: 'local',
+          authMethod: 'agent',
+          defaultPath: '~',
+          termType: 'xterm-256color',
+          trueColor: true,
+          osc52Clipboard: true,
+        },
+      ] as SessionProfile[])
+    : ([
+        {
+          id: 'sess-local-pwsh',
+          name: 'PowerShell 7 (ConPTY)',
+          folderId: 'fld-local',
+          protocol: 'powershell',
+          host: 'localhost',
+          port: 0,
+          username: 'claudio',
+          authMethod: 'credential-manager',
+          defaultPath: 'C:\\Users\\claudio\\Projects',
+          termType: 'xterm-256color',
+          trueColor: true,
+          osc52Clipboard: true,
+        },
+        {
+          id: 'sess-local-wsl',
+          name: 'Ubuntu 24.04 (WSL2)',
+          folderId: 'fld-local',
+          protocol: 'wsl',
+          host: 'wsl.localhost',
+          port: 0,
+          username: 'claudio',
+          authMethod: 'agent',
+          defaultPath: '/home/claudio/connsole',
+          termType: 'xterm-256color',
+          trueColor: true,
+          osc52Clipboard: true,
+        },
+      ] as SessionProfile[])),
 ];
 
 const createLinuxTree = (hostname: string, username: string): VirtualFileNode => ({

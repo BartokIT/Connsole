@@ -107,7 +107,17 @@ fn program_data_dir() -> PathBuf {
     path.unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+fn program_data_dir() -> PathBuf {
+    let app_support = PathBuf::from("/Library/Application Support");
+    if app_support.join("Connsole").join("policy.json").is_file() {
+        app_support
+    } else {
+        PathBuf::from("/etc")
+    }
+}
+
+#[cfg(all(not(windows), not(target_os = "macos")))]
 fn program_data_dir() -> PathBuf {
     PathBuf::from("/etc")
 }
